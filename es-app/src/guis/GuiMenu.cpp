@@ -158,6 +158,12 @@ void GuiMenu::openDArkOSSettings()
 
 	s->addEntry(_("WIFI"), true, [this] { openWifiSettings(); }, "iconNetwork");
 
+	// 联机工具 (netplay): 本机 ZeroTier/大厅/LAN, 独立于 OPTIONS 菜单
+	s->addEntry(_("ONLINE TOOLS"), true, [this]
+	{
+		mWindow->pushGui(new GuiTools(mWindow, "/opt/online-tool/menu", _("ONLINE TOOLS")));
+	}, "iconOptions");
+
 	if (Utils::FileSystem::exists("/var/run/drmConn"))
 		s->addEntry(_("DISPLAY SETTINGS"), true, [this] { openDisplaySettings(); }, "iconBrightnessctl");
 

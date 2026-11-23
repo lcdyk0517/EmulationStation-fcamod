@@ -12,6 +12,7 @@ class GuiTools : public GuiComponent
 {
 public:
     GuiTools(Window* window);
+    GuiTools(Window* window, const std::string& rootPath, const std::string& title);
     ~GuiTools() override;
 
     bool input(InputConfig* config, Input input) override;
@@ -23,6 +24,7 @@ private:
 
     MenuComponent mMenu;
     std::unique_ptr<NameResolver> mResolver;
+    std::string mRootPath;
 };
 
 #endif // ES_APP_GUIS_GUITOOLS_H
