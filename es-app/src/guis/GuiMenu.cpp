@@ -1576,6 +1576,21 @@ void GuiMenu::openDisplaySettings()
 
 	s->addWithLabel(_("PANEL CONTRAST"), DcontrastComponent);
 
+    //Panel Black Level (VOP2 BCSH brightness = black floor offset, 50 neutral)
+    int Dblack;
+    ApiSystem::getInstance()->getDBrightness(Dblack);
+    auto DblackComponent = std::make_shared<SliderComponent>(mWindow, 1.f, 100.f, 1.f, "%");
+    DblackComponent->setValue(Dblack);
+    DblackComponent->setOnValueChanged([](const float &newVal)
+    {
+        ApiSystem::getInstance()->setDBrightness((int)Math::round(newVal));
+    });
+    s->addSaveFunc([this, DblackComponent] {
+        SystemConf::getInstance()->set("Dblack.level", std::to_string((int)Math::round(DblackComponent->getValue())));
+    });
+
+    s->addWithLabel(_("PANEL BLACK LEVEL"), DblackComponent);
+
     //Panel Saturation
     int Dsaturation;
     ApiSystem::getInstance()->getDSaturation(Dsaturation);

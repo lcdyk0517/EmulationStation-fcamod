@@ -48,6 +48,9 @@ msgstr "亮度變更時顯示疊加圖示"
 msgid "PANEL BRIGHTNESS"
 msgstr "螢幕亮度"
 
+msgid "PANEL BLACK LEVEL"
+msgstr "螢幕黑電平"
+
 msgid "PANEL CONTRAST"
 msgstr "螢幕對比度"
 
