@@ -2,6 +2,7 @@
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditPopupKeyboard.h"
 #include "guis/GuiSettings.h"
+#include "guis/GuiTools.h"
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiJoystickCalibration.h"
 #include "guis/GuiVolumeKeyCalibration.h"
@@ -73,6 +74,13 @@ GuiArkOS4CloneSettings::GuiArkOS4CloneSettings(Window* window)
     mMenu.addEntry(_("BUTTON SETTINGS"), true, [this] {
         openButtonSettings();
     }, "iconControllers");
+
+    // Online tools (netplay): lobby/LAN/ZeroTier
+    if (Utils::FileSystem::exists("/opt/online-tool/menu")) {
+        mMenu.addEntry(_("ONLINE TOOLS"), true, [this] {
+            mWindow->pushGui(new GuiTools(mWindow, "/opt/online-tool/menu", _("ONLINE TOOLS")));
+        }, "iconNetwork");
+    }
 
     // ArkOS4Clone Tools submenu (CPU/GPU/DMC/ZRAM settings)
     if (hasGpuFreqControl() || hasDmcFreqControl() || getCpuCoreCount() > 1) {

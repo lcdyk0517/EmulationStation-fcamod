@@ -41,13 +41,19 @@ private:
 
 // ------------------- GuiTools -------------------
 GuiTools::GuiTools(Window* window)
+    : GuiTools(window, "/opt/system", _("OPTIONS"))
+{
+}
+
+GuiTools::GuiTools(Window* window, const std::string& rootPath, const std::string& title)
     : GuiComponent(window)
-    , mMenu(window, _("OPTIONS"))
-    , mResolver(new NameResolver("/opt/system"))
+    , mMenu(window, title)
+    , mResolver(new NameResolver(rootPath))
+    , mRootPath(rootPath)
 {
     addChild(&mMenu);
 
-    addScriptsToMenu(mMenu, "/opt/system");
+    addScriptsToMenu(mMenu, rootPath);
 
     mMenu.addButton(_("BACK"), "back", [this] { delete this; });
 
@@ -99,7 +105,9 @@ bool GuiTools::addScriptsToMenu(MenuComponent& menu, const std::string& folderPa
                     wrapper->close();
                 });
 
-                std::string displayName = _U("\uF07B ") + mResolver->resolve(item);
+                std::string resolved = mResolver->resolve(item);
+                std::string displayName = _U("\uF07B ");
+                displayName += _(resolved.c_str());
                 folders.push_back(std::make_pair(displayName, wrapper));
             }
             else
@@ -109,7 +117,9 @@ bool GuiTools::addScriptsToMenu(MenuComponent& menu, const std::string& folderPa
         }
         else if (Utils::String::toLower(Utils::FileSystem::getExtension(fileName)) == ".sh")
         {
-            std::string displayName = _U("\uF013 ") + mResolver->resolve(item);
+            std::string resolved = mResolver->resolve(item);
+            std::string displayName = _U("\uF013 ");
+            displayName += _(resolved.c_str());
             scripts.push_back(std::make_pair(displayName, item));
         }
     }
