@@ -65,6 +65,9 @@ private:
     // System Update (device-side update entry script)
     void openSystemUpdate();
 
+    // Standalone media player (Kodi port)
+    void launchKodi();
+
     // ADC Dead Zone functions
     void openDeadZoneSettings();
 

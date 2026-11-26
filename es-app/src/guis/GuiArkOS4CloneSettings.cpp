@@ -65,6 +65,13 @@ GuiArkOS4CloneSettings::GuiArkOS4CloneSettings(Window* window)
         openWifiSettings();
     }, "iconWifi");
 
+    // Launch Kodi (standalone media player, when the port is installed)
+    if (Utils::FileSystem::exists("/usr/local/bin/kodi.sh")) {
+        mMenu.addEntry(_("LAUNCH KODI"), true, [this] {
+            launchKodi();
+        }, "");
+    }
+
     // Joystick Settings submenu
     mMenu.addEntry(_("JOYSTICK SETTINGS"), true, [this] {
         openJoystickSettings();
@@ -926,6 +933,25 @@ void GuiArkOS4CloneSettings::openButtonLayoutSettings()
     });
 
     pushSettingsMenu(s);
+}
+
+void GuiArkOS4CloneSettings::launchKodi()
+{
+    static const char* KODI_SCRIPT = "/usr/local/bin/kodi.sh";
+
+    // Same teardown as a game launch: Kodi takes the display itself, so ES
+    // must release the window (and with it the DRM master) first.
+    Window* window = mWindow;
+    AudioManager::getInstance()->deinit();
+    VolumeControl::getInstance()->deinit();
+    window->deinit(true);
+
+    runSystemCommand(KODI_SCRIPT, "Kodi", nullptr);
+
+    window->init(true);
+    VolumeControl::getInstance()->init();
+    AudioManager::getInstance()->init();
+    window->normalizeNextUpdate();
 }
 
 void GuiArkOS4CloneSettings::openSystemUpdate()
