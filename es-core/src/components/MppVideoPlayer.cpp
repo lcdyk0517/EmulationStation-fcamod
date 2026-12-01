@@ -4,7 +4,9 @@
 #include "components/VideoVlcComponent.h"
 #include "Log.h"
 
+#include <algorithm>
 #include <chrono>
+#include <deque>
 #include <vector>
 #include <unistd.h>
 #include <dlfcn.h>
@@ -54,6 +56,7 @@ extern "C" {
 	X(AVCODEC, av_packet_alloc) \
 	X(AVCODEC, av_packet_unref) \
 	X(AVCODEC, av_packet_free) \
+	X(AVCODEC, av_packet_move_ref) \
 	X(AVUTIL, av_frame_alloc) \
 	X(AVUTIL, av_frame_unref) \
 	X(AVUTIL, av_frame_free) \
@@ -174,6 +177,20 @@ static bool loadVideoLibs()
 #define MPP_DEVICE		"/dev/mpp_service"
 #define FRAME_BUFFERS	20		// H.264 DPB (16) + frames in flight
 #define LATE_DROP_MS	100		// frames later than this are skipped instead of shown
+// Sound starts and stops with a 10 ms fade: cut in or off mid-wave it clicks.
+#define AUDIO_FADE_FRAMES	441
+#define AUDIO_TAIL_FRAMES	66150	// queued sound kept for the fade-out (1.5 s, more than AUDIO_LEAD_MS)
+// The device is closed only after the fade-out has played: about 230 ms of
+// sound sits in the device's own buffer beyond the queue (measured on the
+// R36 Ultra), and closing drops it, cut off mid-wave (a click).
+#define AUDIO_CLOSE_MS		400
+// A reader thread reads the file and decodes the sound until this much is
+// queued; video packets wait for the video thread in order, at most
+// MAX_PENDING_VIDEO of them. The video thread waits for each frame's time and
+// can block on the VPU or the display: with one thread for both the sound
+// queue ran dry then, and the device played 1024 samples of silence (a click).
+#define AUDIO_LEAD_MS		500
+#define MAX_PENDING_VIDEO	240
 
 static long long nowMs()
 {
@@ -204,7 +221,7 @@ MppVideoPlayer::MppVideoPlayer() :
 	mFormat(nullptr), mBsf(nullptr), mAudioCodec(nullptr), mPacket(nullptr), mAudioFrame(nullptr),
 	mSws(nullptr), mSwr(nullptr), mVideoStream(-1), mAudioStream(-1), mWidth(0), mHeight(0),
 	mMpp(nullptr), mMpi(nullptr), mFrameGroup(nullptr), mFrameEos(false),
-	mAudioDevice(0), mWithAudio(false), mUseRga(true), mContext(nullptr), mOutWidth(0), mOutHeight(0), mStartTime(0),
+	mAudioDevice(0), mFadeIn(0), mAudioRate(44100), mWithAudio(false), mUseRga(true), mContext(nullptr), mOutWidth(0), mOutHeight(0), mStartTime(0),
 	mClockStart(-1), mFirstPts(0), mStop(false), mEnded(false), mRestart(false)
 {
 }
@@ -221,7 +238,7 @@ MppVideoPlayer::~MppVideoPlayer()
 		mThread.join();
 
 	if (mAudioDevice)
-		SDL_CloseAudioDevice(mAudioDevice);
+		closeAudio();
 
 	if (mMpp)
 		LIB(mpp_destroy)((MppCtx)mMpp);
@@ -321,6 +338,8 @@ bool MppVideoPlayer::initAudio()
 		return false;
 	}
 
+	mAudioRate = have.freq;
+
 	AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
 	if (LIB(swr_alloc_set_opts2)(&mSwr, &stereo, AV_SAMPLE_FMT_S16, have.freq,
 		&mAudioCodec->ch_layout, mAudioCodec->sample_fmt, mAudioCodec->sample_rate, 0, nullptr) < 0 || LIB(swr_init)(mSwr) < 0)
@@ -379,27 +398,90 @@ bool MppVideoPlayer::playOnce()
 	if (mStartTime > 0)
 		LIB(av_seek_frame)(mFormat, -1, (int64_t)(mStartTime * AV_TIME_BASE), AVSEEK_FLAG_BACKWARD);
 
+	std::deque<AVPacket*> queue; // video packets for this thread
+	std::mutex queueLock;
+	std::condition_variable queueCond;
+	bool eof = false;
+
+	auto audioLeadMs = [this]() -> long long {
+		if (!mWithAudio || !mAudioDevice)
+			return 0;
+		return (long long)SDL_GetQueuedAudioSize(mAudioDevice) * 1000 / ((long long)mAudioRate * 4);
+	};
+
+	// reader: decodes the sound ahead and queues the video packets; the sound
+	// queue only shrinks with time, so the conditions are checked every 10 ms
+	std::thread reader([&]() {
+		while (!mStop)
+		{
+			{
+				std::unique_lock<std::mutex> lock(queueLock);
+				auto wanted = [&]() {
+					return queue.size() < MAX_PENDING_VIDEO &&
+						((mWithAudio && audioLeadMs() < AUDIO_LEAD_MS) || queue.size() < 8);
+				};
+				queueCond.wait_for(lock, std::chrono::milliseconds(10), [&] { return mStop.load() || wanted(); });
+				if (mStop)
+					break;
+				if (!wanted())
+					continue;
+			}
+
+			if (LIB(av_read_frame)(mFormat, mPacket) < 0)
+				break;
+
+			if (mPacket->stream_index == mVideoStream)
+			{
+				AVPacket* p = LIB(av_packet_alloc)();
+				LIB(av_packet_move_ref)(p, mPacket);
+				std::unique_lock<std::mutex> lock(queueLock);
+				queue.push_back(p);
+				queueCond.notify_all();
+			}
+			else if (mWithAudio && mPacket->stream_index == mAudioStream)
+				decodeAudio(mPacket);
+
+			LIB(av_packet_unref)(mPacket);
+		}
+
+		std::unique_lock<std::mutex> lock(queueLock);
+		eof = true;
+		queueCond.notify_all();
+	});
+
 	AVPacket* out = LIB(av_packet_alloc)();
 
-	while (!mStop && LIB(av_read_frame)(mFormat, mPacket) >= 0)
+	while (!mStop)
 	{
-		if (mPacket->stream_index == mVideoStream)
+		AVPacket* p = nullptr;
 		{
-			if (LIB(av_bsf_send_packet)(mBsf, mPacket) == 0)
+			std::unique_lock<std::mutex> lock(queueLock);
+			queueCond.wait_for(lock, std::chrono::milliseconds(10), [&] { return mStop.load() || !queue.empty() || eof; });
+			if (queue.empty())
 			{
-				while (!mStop && LIB(av_bsf_receive_packet)(mBsf, out) == 0)
-				{
-					sendVideoPacket(out, false);
-					LIB(av_packet_unref)(out);
-				}
+				if (eof)
+					break;
+				continue;
+			}
+			p = queue.front();
+			queue.pop_front();
+			queueCond.notify_all();
+		}
+
+		if (LIB(av_bsf_send_packet)(mBsf, p) == 0)
+		{
+			while (!mStop && LIB(av_bsf_receive_packet)(mBsf, out) == 0)
+			{
+				sendVideoPacket(out, false);
+				LIB(av_packet_unref)(out);
 			}
 		}
-		else if (mWithAudio && mPacket->stream_index == mAudioStream)
-			decodeAudio(mPacket);
-
-		LIB(av_packet_unref)(mPacket);
+		LIB(av_packet_free)(&p);
 	}
 
+	reader.join();
+	for (AVPacket* p : queue)
+		LIB(av_packet_free)(&p);
 	LIB(av_packet_free)(&out);
 
 	if (mStop)
@@ -633,10 +715,61 @@ void MppVideoPlayer::decodeAudio(AVPacket* pkt)
 			uint8_t* out[1] = { buf.data() };
 			int n = LIB(swr_convert)(mSwr, out, outSamples, (const uint8_t**)mAudioFrame->extended_data, mAudioFrame->nb_samples);
 			if (n > 0)
+			{
+				int16_t* s = (int16_t*)buf.data();
+				for (int i = 0; i < n && mFadeIn < AUDIO_FADE_FRAMES; i++, mFadeIn++)
+				{
+					s[2 * i] = (int16_t)(s[2 * i] * mFadeIn / AUDIO_FADE_FRAMES);
+					s[2 * i + 1] = (int16_t)(s[2 * i + 1] * mFadeIn / AUDIO_FADE_FRAMES);
+				}
+
+				mAudioTail.insert(mAudioTail.end(), s, s + n * 2);
+				if (mAudioTail.size() > AUDIO_TAIL_FRAMES * 2)
+					mAudioTail.erase(mAudioTail.begin(), mAudioTail.end() - AUDIO_TAIL_FRAMES * 2);
+
 				SDL_QueueAudio(mAudioDevice, buf.data(), (Uint32)n * 4);
+			}
 		}
 		LIB(av_frame_unref)(mAudioFrame);
 	}
+}
+
+// Stops the sound with a fade instead of cutting it: what is still queued is
+// taken back, its first 10 ms are queued again fading to silence, and the
+// device is closed once that has played, off the UI thread.
+void MppVideoPlayer::closeAudio()
+{
+	const SDL_AudioDeviceID dev = mAudioDevice;
+	mAudioDevice = 0;
+
+	bool faded = false;
+	SDL_LockAudioDevice(dev);
+	const size_t queued = SDL_GetQueuedAudioSize(dev) / 4;
+	const size_t tail = mAudioTail.size() / 2;
+	if (SDL_GetAudioDeviceStatus(dev) == SDL_AUDIO_PLAYING && queued > 0 && queued <= tail)
+	{
+		const size_t first = tail - queued;
+		const size_t n = std::min<size_t>(queued, AUDIO_FADE_FRAMES);
+		std::vector<int16_t> fade(mAudioTail.begin() + first * 2, mAudioTail.begin() + (first + n) * 2);
+		for (size_t i = 0; i < n; i++)
+		{
+			const int g = (int)(n - i);
+			fade[2 * i] = (int16_t)(fade[2 * i] * g / (int)n);
+			fade[2 * i + 1] = (int16_t)(fade[2 * i + 1] * g / (int)n);
+		}
+		SDL_ClearQueuedAudio(dev);
+		SDL_QueueAudio(dev, fade.data(), (Uint32)(n * 4));
+		faded = true;
+	}
+	SDL_UnlockAudioDevice(dev);
+
+	if (!faded)
+	{
+		SDL_CloseAudioDevice(dev);
+		return;
+	}
+
+	std::thread([dev] { SDL_Delay(AUDIO_CLOSE_MS); SDL_CloseAudioDevice(dev); }).detach();
 }
 
 void MppVideoPlayer::rewind()
@@ -653,6 +786,8 @@ void MppVideoPlayer::rewind()
 		SDL_PauseAudioDevice(mAudioDevice, 1);
 		SDL_ClearQueuedAudio(mAudioDevice);
 	}
+	mAudioTail.clear();
+	mFadeIn = 0;
 	if (mAudioCodec)
 		LIB(avcodec_flush_buffers)(mAudioCodec);
 	if (mSwr)

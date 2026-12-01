@@ -9,6 +9,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
+#include <cstdint>
 
 struct VideoContext;
 struct AVFormatContext;
@@ -58,6 +60,7 @@ private:
 	void presentFrame(void* frame);
 	void decodeAudio(AVPacket* pkt);
 	void rewind();
+	void closeAudio();
 
 	AVFormatContext*	mFormat;
 	AVBSFContext*		mBsf;
@@ -78,6 +81,9 @@ private:
 	bool				mFrameEos;
 
 	unsigned int		mAudioDevice;	// SDL_AudioDeviceID
+	std::vector<int16_t>	mAudioTail;		// the sound queued last, for the fade-out
+	int					mFadeIn;		// frames of the fade-in done
+	int					mAudioRate;		// output rate of the sound device
 	bool				mWithAudio;
 
 	VideoContext*		mContext;
