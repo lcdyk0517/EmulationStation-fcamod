@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <SDL.h>
+#include <SDL_mixer.h>
 
 extern "C" {
 #include <libavutil/macros.h>
@@ -237,7 +238,9 @@ MppVideoPlayer::~MppVideoPlayer()
 	if (mThread.joinable())
 		mThread.join();
 
-	if (mAudioDevice)
+	if (mMix)
+		closeMix();
+	else if (mAudioDevice)
 		closeAudio();
 
 	if (mMpp)
@@ -313,6 +316,68 @@ bool MppVideoPlayer::initDecoder()
 	return true;
 }
 
+// Video sound goes into ES's own SDL_mixer output instead of a second SDL
+// audio device: with its own device (a second ALSA dmix client) the sound had
+// a faint chirring on the speaker although the samples it wrote were exact;
+// VLC, which ES used before, has no second SDL device either. SDL_mixer calls
+// the post-mix hook in its audio thread; each player feeds a stream.
+struct MixStream
+{
+	std::mutex				lock;
+	std::deque<int16_t>		samples;		// interleaved stereo S16
+	bool					paused = true;	// until the first frame is shown
+	bool					closing = false;// removed once its fade-out has played
+};
+
+static std::mutex sMixLock;
+static std::vector< std::shared_ptr<MixStream> > sMixStreams;
+
+static void mixVideoSound(void* /*udata*/, Uint8* stream, int len)
+{
+	int16_t* out = (int16_t*)stream;
+	const size_t n = (size_t)len / 2;
+
+	std::lock_guard<std::mutex> guard(sMixLock);
+	for (auto it = sMixStreams.begin(); it != sMixStreams.end(); )
+	{
+		MixStream& s = **it;
+		bool finished;
+		{
+			std::lock_guard<std::mutex> lock(s.lock);
+			if (!s.paused)
+			{
+				const size_t m = std::min(n, s.samples.size());
+				for (size_t i = 0; i < m; i++)
+				{
+					const int v = out[i] + s.samples[i];
+					out[i] = (int16_t)(v > 32767 ? 32767 : (v < -32768 ? -32768 : v));
+				}
+				s.samples.erase(s.samples.begin(), s.samples.begin() + m);
+			}
+			finished = s.closing && (s.paused || s.samples.empty());
+		}
+		it = finished ? sMixStreams.erase(it) : it + 1;
+	}
+}
+
+void MppVideoPlayer::closeMix()
+{
+	{
+		std::lock_guard<std::mutex> lock(mMix->lock);
+		// what is still queued fades out over its first 10 ms; the rest is dropped
+		const size_t n = std::min<size_t>(mMix->samples.size() / 2, AUDIO_FADE_FRAMES);
+		mMix->samples.resize(n * 2);
+		for (size_t i = 0; i < n; i++)
+		{
+			const int g = (int)(n - i);
+			mMix->samples[2 * i] = (int16_t)(mMix->samples[2 * i] * g / (int)n);
+			mMix->samples[2 * i + 1] = (int16_t)(mMix->samples[2 * i + 1] * g / (int)n);
+		}
+		mMix->closing = true;
+	}
+	mMix.reset();
+}
+
 bool MppVideoPlayer::initAudio()
 {
 	AVCodecParameters* par = mFormat->streams[mAudioStream]->codecpar;
@@ -324,24 +389,39 @@ bool MppVideoPlayer::initAudio()
 	if (!mAudioCodec || LIB(avcodec_parameters_to_context)(mAudioCodec, par) < 0 || LIB(avcodec_open2)(mAudioCodec, codec, nullptr) < 0)
 		return false;
 
-	SDL_AudioSpec want, have;
-	SDL_zero(want);
-	want.freq = mAudioCodec->sample_rate > 0 ? mAudioCodec->sample_rate : 44100;
-	want.format = AUDIO_S16SYS;
-	want.channels = 2;
-	want.samples = 1024;
-
-	mAudioDevice = SDL_OpenAudioDevice(nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
-	if (!mAudioDevice)
+	int mixFreq = 0, mixChannels = 0;
+	Uint16 mixFormat = 0;
+	if (Mix_QuerySpec(&mixFreq, &mixFormat, &mixChannels) && mixFormat == AUDIO_S16SYS && mixChannels == 2)
 	{
-		LOG(LogWarning) << "MppVideoPlayer: no audio device: " << SDL_GetError();
-		return false;
+		mMix = std::make_shared<MixStream>();
+		{
+			std::lock_guard<std::mutex> guard(sMixLock);
+			sMixStreams.push_back(mMix);
+		}
+		Mix_SetPostMix(mixVideoSound, nullptr);
+		mAudioRate = mixFreq;
+	}
+	else
+	{
+		// ES's mixer is not open (sounds off): a device of our own
+		SDL_AudioSpec want, have;
+		SDL_zero(want);
+		want.freq = mAudioCodec->sample_rate > 0 ? mAudioCodec->sample_rate : 44100;
+		want.format = AUDIO_S16SYS;
+		want.channels = 2;
+		want.samples = 1024;
+
+		mAudioDevice = SDL_OpenAudioDevice(nullptr, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+		if (!mAudioDevice)
+		{
+			LOG(LogWarning) << "MppVideoPlayer: no audio device: " << SDL_GetError();
+			return false;
+		}
+		mAudioRate = have.freq;
 	}
 
-	mAudioRate = have.freq;
-
 	AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-	if (LIB(swr_alloc_set_opts2)(&mSwr, &stereo, AV_SAMPLE_FMT_S16, have.freq,
+	if (LIB(swr_alloc_set_opts2)(&mSwr, &stereo, AV_SAMPLE_FMT_S16, mAudioRate,
 		&mAudioCodec->ch_layout, mAudioCodec->sample_fmt, mAudioCodec->sample_rate, 0, nullptr) < 0 || LIB(swr_init)(mSwr) < 0)
 		return false;
 
@@ -404,6 +484,11 @@ bool MppVideoPlayer::playOnce()
 	bool eof = false;
 
 	auto audioLeadMs = [this]() -> long long {
+		if (mWithAudio && mMix)
+		{
+			std::lock_guard<std::mutex> lock(mMix->lock);
+			return (long long)(mMix->samples.size() / 2) * 1000 / mAudioRate;
+		}
 		if (!mWithAudio || !mAudioDevice)
 			return 0;
 		return (long long)SDL_GetQueuedAudioSize(mAudioDevice) * 1000 / ((long long)mAudioRate * 4);
@@ -596,7 +681,12 @@ void MppVideoPlayer::presentFrame(void* f)
 	{
 		mClockStart = nowMs();
 		mFirstPts = pts;
-		if (mAudioDevice)
+		if (mMix)
+		{
+			std::lock_guard<std::mutex> lock(mMix->lock);
+			mMix->paused = false;
+		}
+		else if (mAudioDevice)
 			SDL_PauseAudioDevice(mAudioDevice, 0);
 	}
 
@@ -727,7 +817,13 @@ void MppVideoPlayer::decodeAudio(AVPacket* pkt)
 				if (mAudioTail.size() > AUDIO_TAIL_FRAMES * 2)
 					mAudioTail.erase(mAudioTail.begin(), mAudioTail.end() - AUDIO_TAIL_FRAMES * 2);
 
-				SDL_QueueAudio(mAudioDevice, buf.data(), (Uint32)n * 4);
+				if (mMix)
+				{
+					std::lock_guard<std::mutex> lock(mMix->lock);
+					mMix->samples.insert(mMix->samples.end(), s, s + n * 2);
+				}
+				else
+					SDL_QueueAudio(mAudioDevice, buf.data(), (Uint32)n * 4);
 			}
 		}
 		LIB(av_frame_unref)(mAudioFrame);
@@ -781,7 +877,13 @@ void MppVideoPlayer::rewind()
 	mFrameEos = false;
 	mClockStart = -1;
 
-	if (mAudioDevice)
+	if (mMix)
+	{
+		std::lock_guard<std::mutex> lock(mMix->lock);
+		mMix->paused = true;
+		mMix->samples.clear();
+	}
+	else if (mAudioDevice)
 	{
 		SDL_PauseAudioDevice(mAudioDevice, 1);
 		SDL_ClearQueuedAudio(mAudioDevice);

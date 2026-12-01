@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <memory>
 #include <cstdint>
 
 struct VideoContext;
@@ -25,6 +26,8 @@ struct SwrContext;
 // demuxes, MPP decodes on the VPU, libswscale converts NV12 to RGBA into the
 // same double-buffered VideoContext surfaces VLC writes to. Audio (if asked
 // for) is decoded with libavcodec and played on its own SDL audio device.
+struct MixStream;
+
 class MppVideoPlayer
 {
 public:
@@ -80,7 +83,9 @@ private:
 	void*				mFrameGroup;	// MppBufferGroup
 	bool				mFrameEos;
 
-	unsigned int		mAudioDevice;	// SDL_AudioDeviceID
+	unsigned int		mAudioDevice;	// SDL_AudioDeviceID, only when ES's mixer is not open
+	std::shared_ptr<MixStream>	mMix;	// sound mixed into ES's own SDL_mixer output
+	void				closeMix();
 	std::vector<int16_t>	mAudioTail;		// the sound queued last, for the fade-out
 	int					mFadeIn;		// frames of the fade-in done
 	int					mAudioRate;		// output rate of the sound device
