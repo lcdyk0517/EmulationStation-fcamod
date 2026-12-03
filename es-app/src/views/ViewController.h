@@ -101,6 +101,7 @@ private:
 
 	void playViewTransition(bool forceImmediate);
 	int getSystemId(SystemData* system);
+	SystemData* mGameListBackSystem = nullptr;
 
 	std::shared_ptr<GuiComponent> mCurrentView;
 	std::map< SystemData*, std::shared_ptr<IGameListView> > mGameListViews;

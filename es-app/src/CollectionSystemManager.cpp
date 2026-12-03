@@ -800,7 +800,10 @@ void CollectionSystemManager::initCustomCollectionSystems()
 
 SystemData* CollectionSystemManager::getAllGamesCollection()
 {
-	CollectionSystemData* allSysData = &mAutoCollectionSystemsData["all"];
+	auto allIt = mAutoCollectionSystemsData.find("all");
+	if (allIt == mAutoCollectionSystemsData.end() || allIt->second.system == nullptr)
+		return nullptr;
+	CollectionSystemData* allSysData = &allIt->second;
 	if (!allSysData->isPopulated)
 	{
 		populateAutoCollection(allSysData);

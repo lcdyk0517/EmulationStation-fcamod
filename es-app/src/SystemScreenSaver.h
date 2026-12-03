@@ -75,6 +75,22 @@ private:
 	float mFade;
 };
 
+class ClockScreenSaver : public GuiComponent
+{
+public:
+	ClockScreenSaver(Window* window);
+	~ClockScreenSaver();
+
+	void render(const Transform4x4f& transform) override;
+	void update(int deltaTime) override;
+
+private:
+	TextComponent*		mLabelTime;
+	TextComponent*		mLabelDate;
+	int					mDateTimeUpdateAccumulator;
+	time_t				mDateTimeLastUpdate;
+};
+
 // Screensaver implementation for main window
 class SystemScreenSaver : public Window::ScreenSaver
 {
@@ -123,6 +139,7 @@ private:
 
 	std::shared_ptr<ImageScreenSaver>		mFadingImageScreensaver;
 	std::shared_ptr<ImageScreenSaver>		mImageScreensaver;
+	std::shared_ptr<ClockScreenSaver>		mClockScreensaver;
 
 	Window*			mWindow;
 	STATE			mState;

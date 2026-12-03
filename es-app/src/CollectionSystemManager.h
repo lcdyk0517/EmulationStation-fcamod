@@ -126,7 +126,9 @@ private:
 
 	void initAutoCollectionSystems();
 	void initCustomCollectionSystems();
+public:
 	SystemData* getAllGamesCollection();
+private:
 	SystemData* createNewCollectionEntry(std::string name, CollectionSystemDecl sysDecl, bool index = true);
 	
 	void populateCustomCollection(CollectionSystemData* sysData, std::unordered_map<std::string, FileData*>* pMap = nullptr);

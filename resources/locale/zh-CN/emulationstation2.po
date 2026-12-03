@@ -825,6 +825,15 @@ msgstr "屏幕保护程序启动于"
 msgid "SCREENSAVER BEHAVIOR"
 msgstr "屏幕保护程序行为"
 
+msgid "CLOCK STYLE"
+msgstr "时钟样式"
+
+msgid "Digital"
+msgstr "数字"
+
+msgid "Analog"
+msgstr "圆盘"
+
 msgid "SCREENSAVER CONTROLS"
 msgstr "屏幕保护程控"
 
@@ -1947,6 +1956,9 @@ msgstr "变暗"
 
 msgid "black"
 msgstr "黑屏"
+
+msgid "clock"
+msgstr "时钟"
 
 msgid "random video"
 msgstr "随机视频"

@@ -9,6 +9,7 @@
 #include "Log.h"
 #include "Settings.h"
 #include "SystemData.h"
+#include "CollectionSystemManager.h"
 #include "Window.h"
 #include "AudioManager.h"
 #include "components/VideoComponent.h"
@@ -333,7 +334,7 @@ void SystemView::goToSystem(SystemData* system, bool animate)
 
 void SystemView::showQuickSearch()
 {
-	SystemData* all = SystemData::getSystem("all");
+	SystemData* all = CollectionSystemManager::get()->getAllGamesCollection();
 	if (all != nullptr)
 	{
 		auto updateVal = [this, all](const std::string& newVal)
@@ -818,8 +819,7 @@ std::vector<HelpPrompt> SystemView::getHelpPrompts()
 
 	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT")));
 	prompts.push_back(HelpPrompt("x", _("RANDOM")));
-	if (SystemData::getSystem("all") != nullptr)
-		prompts.push_back(HelpPrompt("y", _("SEARCH"))); // QUICK
+	prompts.push_back(HelpPrompt("y", _("SEARCH"))); // QUICK
 
 	if (!UIModeController::getInstance()->isUIModeKid() && Settings::getInstance()->getBool("ScreenSaverControls"))
 		prompts.push_back(HelpPrompt("select", _("LAUNCH SCREENSAVER")));

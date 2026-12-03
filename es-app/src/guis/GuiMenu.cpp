@@ -110,10 +110,10 @@ GuiMenu::GuiMenu(Window* window, bool animate) : GuiComponent(window), mMenu(win
 
     if (Utils::FileSystem::exists("/opt/system/Bluetooth.sh") && !std::string(getShOutput(R"(cat /sys/class/graphics/fb0/modes | grep -o -P '(?<=:).*(?=p-)' | cut -dx -f1 | grep 720)")).empty())
      {
-	    addEntry(_("BAT") + ": " + std::string(getShOutput(R"(cat /sys/class/power_supply/battery/capacity)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("BT") + ": " + std::string(getShOutput(R"(if [ -z $(systemctl status bluetooth | grep "enabled;") ]; then echo "Off"; else echo "On"; fi)")), false, [this] {  });
+	    addEntry(_("BAT") + ": " + std::string(getShOutput(R"(cat /sys/class/power_supply/battery/capacity)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "%", false, [this] {  });
         addEntry(_("WIFI") + ": " + std::string(getShOutput(R"(if [ -z $(rfkill -n -o TYPE,SOFT | grep wlan | grep -w unblocked) ]; then echo "Off"; else cat /sys/class/net/wlan0/operstate; fi)")), false, [this] {  });
      } else if (Utils::FileSystem::exists("/opt/system/Bluetooth.sh")) {
-	    addEntry(_("BAT") + ": " + std::string(getShOutput(R"(if [ -f /tmp/battery.percent ]; then cat /tmp/battery.percent; else cat /sys/class/power_supply/battery/capacity; fi)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("BT") + ": " + std::string(getShOutput(R"(if [ -z $(systemctl status bluetooth | grep "enabled;") ]; then echo "Off"; else echo "On"; fi)")) + " | " + _("WIFI") + ": " + std::string(getShOutput(R"(if [ -z $(rfkill -n -o TYPE,SOFT | grep wlan | grep -w unblocked) ]; then echo "Off"; else cat /sys/class/net/wlan0/operstate; fi)")), false, [this] {  });
+	    addEntry(_("BAT") + ": " + std::string(getShOutput(R"(if [ -f /tmp/battery.percent ]; then cat /tmp/battery.percent; else cat /sys/class/power_supply/battery/capacity; fi)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "%" + " | " + _("WIFI") + ": " + std::string(getShOutput(R"(if [ -z $(rfkill -n -o TYPE,SOFT | grep wlan | grep -w unblocked) ]; then echo "Off"; else cat /sys/class/net/wlan0/operstate; fi)")), false, [this] {  });
      } else {
 	    addEntry(_("BAT") + ": " + std::string(getShOutput(R"(if [ -f /tmp/battery.percent ]; then cat /tmp/battery.percent; else cat /sys/class/power_supply/battery/capacity; fi)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("WIFI") + ": " + std::string(getShOutput(R"(if [[ -z $(rfkill -n -o TYPE,SOFT | grep wlan | grep -w unblocked) ]]; then echo "Off"; else cat /sys/class/net/wlan0/operstate; fi)")), false, [this] {  });
      }
@@ -242,16 +242,24 @@ void GuiMenu::openWifiSettings()
 		mWindow->pushGui(new GuiWifi(mWindow));
 	}, "iconNetwork");
 
-	auto remoteSwitch = std::make_shared<SwitchComponent>(mWindow);
-	remoteSwitch->setState(getShOutput("sudo /usr/local/bin/remote-services.sh status 2>/dev/null") == "1");
-	remoteSwitch->setOnChangedCallback([remoteSwitch]
+	auto addRemoteService = [this, s](const char* label, const char* service)
 	{
-		const std::string cmd = std::string("sudo /usr/local/bin/remote-services.sh ") +
-			(remoteSwitch->getState() ? "on" : "off");
-		if (system(cmd.c_str()) != 0)
-			LOG(LogWarning) << "remote services toggle failed";
-	});
-	s->addWithLabel(_("REMOTE SERVICES"), remoteSwitch);
+		auto remoteSwitch = std::make_shared<SwitchComponent>(mWindow);
+		const std::string statusCmd = std::string("sudo /usr/local/bin/remote-services.sh ") +
+			service + " status 2>/dev/null";
+		remoteSwitch->setState(getShOutput(statusCmd) == "1");
+		remoteSwitch->setOnChangedCallback([remoteSwitch, service]
+		{
+			const std::string cmd = std::string("sudo /usr/local/bin/remote-services.sh ") +
+				service + (remoteSwitch->getState() ? " on" : " off");
+			if (system(cmd.c_str()) != 0)
+				LOG(LogWarning) << "remote service " << service << " toggle failed";
+		});
+		s->addWithLabel(_(label), remoteSwitch);
+	};
+	addRemoteService("SSH", "ssh");
+	addRemoteService("SMB", "smb");
+	addRemoteService("WEB", "web");
 
 	mWindow->pushGui(s);
 }

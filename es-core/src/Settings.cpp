@@ -157,6 +157,7 @@ void Settings::setDefaults()
 	mStringMap["Language"] = "en";	
 	mStringMap["ThemeSet"] = "";
 	mStringMap["ScreenSaverBehavior"] = "dim";	
+	mStringMap["ClockScreensaverStyle"] = "digital";
 	mStringMap["GamelistViewStyle"] = "automatic";
 	mStringMap["DefaultGridSize"] = "";
 	mStringMap["HiddenSystems"] = "";

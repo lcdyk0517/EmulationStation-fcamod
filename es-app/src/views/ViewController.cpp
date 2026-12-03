@@ -87,11 +87,19 @@ void ViewController::ReloadAndGoToStart()
 int ViewController::getSystemId(SystemData* system)
 {
 	std::vector<SystemData*>& sysVec = SystemData::sSystemVector;
-	return (int)(std::find(sysVec.cbegin(), sysVec.cend(), system) - sysVec.cbegin());
+	auto it = std::find(sysVec.cbegin(), sysVec.cend(), system);
+	return it == sysVec.cend() ? -1 : (int)(it - sysVec.cbegin());
 }
 
 void ViewController::goToSystemView(SystemData* system, bool forceImmediate)
 {
+	if (getSystemId(system) < 0)
+	{
+		SystemData* back = mGameListBackSystem;
+		if (back == nullptr || getSystemId(back) < 0)
+			back = SystemData::sSystemVector.empty() ? system : SystemData::sSystemVector.front();
+		system = back;
+	}
 	// Tell any current view it's about to be hidden
 	if (mCurrentView)
 	{
@@ -117,6 +125,11 @@ void ViewController::goToNextGameList()
 	assert(mState.viewing == GAME_LIST);
 	SystemData* system = getState().getSystem();
 	assert(system);
+	if (getSystemId(system) < 0)
+	{
+		goToSystemView(system);
+		return;
+	}
 
 	system = system->getNext();
 	goToGameList(system);	
@@ -129,6 +142,11 @@ void ViewController::goToPrevGameList()
 	assert(mState.viewing == GAME_LIST);
 	SystemData* system = getState().getSystem();
 	assert(system);
+	if (getSystemId(system) < 0)
+	{
+		goToSystemView(system);
+		return;
+	}
 
 	system = system->getPrev();
 	goToGameList(system);
@@ -154,13 +172,23 @@ void ViewController::goToGameList(SystemData* system, bool forceImmediate)
 {
 	if(mState.viewing == SYSTEM_SELECT)
 	{
-		// move system list
-		auto sysList = getSystemListView();
-		float offX = sysList->getPosition().x();
 		int sysId = getSystemId(system);
-		sysList->setPosition(sysId * (float)Renderer::getScreenWidth(), sysList->getPosition().y());
-		offX = sysList->getPosition().x() - offX;
-		mCamera.translation().x() -= offX;
+		if (sysId >= 0)
+		{
+			// move system list
+			auto sysList = getSystemListView();
+			float offX = sysList->getPosition().x();
+			sysList->setPosition(sysId * (float)Renderer::getScreenWidth(), sysList->getPosition().y());
+			offX = sysList->getPosition().x() - offX;
+			mCamera.translation().x() -= offX;
+			mGameListBackSystem = nullptr;
+		}
+		else
+		{
+			// opened on demand (quick search over the auto "all" collection):
+			// remember the carousel entry to come back to
+			mGameListBackSystem = mState.system;
+		}
 	}
 
 	mState.viewing = GAME_LIST;

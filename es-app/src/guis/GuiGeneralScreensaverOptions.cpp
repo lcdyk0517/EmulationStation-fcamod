@@ -27,6 +27,7 @@ GuiGeneralScreensaverOptions::GuiGeneralScreensaverOptions(Window* window, std::
 	std::vector<std::string> screensavers;
 	screensavers.push_back("dim");
 	screensavers.push_back("black");
+	screensavers.push_back("clock");
 	screensavers.push_back("random video");
 	screensavers.push_back("slideshow");
 	for(auto it = screensavers.cbegin(); it != screensavers.cend(); it++)
@@ -43,6 +44,12 @@ GuiGeneralScreensaverOptions::GuiGeneralScreensaverOptions(Window* window, std::
 		Settings::getInstance()->setString("ScreenSaverBehavior", screensaver_behavior->getSelected());
 		PowerSaver::updateTimeouts();
 	});
+
+	auto clock_style = std::make_shared< OptionListComponent<std::string> >(mWindow, _("CLOCK STYLE"), false);
+	clock_style->add(_("Digital"), "digital", Settings::getInstance()->getString("ClockScreensaverStyle") == "digital");
+	clock_style->add(_("Analog"), "analog", Settings::getInstance()->getString("ClockScreensaverStyle") == "analog");
+	addWithLabel(_("CLOCK STYLE"), clock_style);
+	addSaveFunc([clock_style] { Settings::getInstance()->setString("ClockScreensaverStyle", clock_style->getSelected()); });
 
 	ComponentListRow row;
 

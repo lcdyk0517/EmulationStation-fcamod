@@ -17,6 +17,10 @@
 #include "components/ImageComponent.h"
 #include "components/TextComponent.h"
 #include <unordered_map>
+#include <vector>
+#include <algorithm>
+#include <cstdio>
+#include <cmath>
 #include <time.h>
 #include "ApiSystem.h"
 #include "DisplayPanelControl.h"
@@ -182,6 +186,15 @@ void SystemScreenSaver::startScreenSaver()
 		mTimer = 0;
 		return;
 	}
+	else if (screensaver_behavior == "clock")
+	{
+		mClockScreensaver = std::make_shared<ClockScreenSaver>(mWindow);
+		mState = STATE_SCREENSAVER_ACTIVE;
+		mCurrentGame = NULL;
+		PowerSaver::runningScreenSaver(true);
+		mTimer = 0;
+		return;
+	}
 
 	// No videos. Just use a standard screensaver
 	mState = STATE_SCREENSAVER_ACTIVE;
@@ -221,6 +234,7 @@ void SystemScreenSaver::stopScreenSaver()
 
 	mVideoScreensaver = nullptr;
 	mImageScreensaver = nullptr;
+	mClockScreensaver = nullptr;
 
 	// we need this to loop through different videos
 	mState = STATE_INACTIVE;
@@ -238,6 +252,12 @@ void SystemScreenSaver::renderScreenSaver()
 {
 	Transform4x4f transform = Transform4x4f::Identity();
 	
+	if (mClockScreensaver && mState != STATE_INACTIVE)
+	{
+		mClockScreensaver->render(transform);
+		return;
+	}
+
 	if (mVideoScreensaver)
 	{
 		// Render black background
@@ -459,6 +479,12 @@ std::string SystemScreenSaver::pickRandomCustomImage()
 
 void SystemScreenSaver::update(int deltaTime)
 {
+	if (mClockScreensaver)
+	{
+		mClockScreensaver->update(deltaTime);
+		return;
+	}
+
 	// Use this to update the fade value for the current fade stage
 	if (mState == STATE_FADE_OUT_WINDOW)
 	{
@@ -496,6 +522,9 @@ void SystemScreenSaver::update(int deltaTime)
 
 	if (mImageScreensaver)
 		mImageScreensaver->update(deltaTime);
+
+	if (mClockScreensaver)
+		mClockScreensaver->update(deltaTime);
 }
 
 void SystemScreenSaver::nextVideo() 
@@ -1012,5 +1041,199 @@ void VideoScreenSaver::update(int deltaTime)
 	
 		mTime += deltaTime;	
 		mVideo->update(deltaTime);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------------------------------
+// CLOCK SCREEN SAVER CLASS
+// ------------------------------------------------------------------------------------------------------------------------
+
+ClockScreenSaver::ClockScreenSaver(Window* window) : GuiComponent(window)
+{
+	mDateTimeUpdateAccumulator = 0;
+	mDateTimeLastUpdate = 0;
+
+	auto ph = ThemeData::getMenuTheme()->Text.font->getPath();
+	auto sz = Renderer::getScreenHeight() / 6.f;
+	auto font = Font::get(sz, ph);
+	int fh = font->getLetterHeight();
+
+	mLabelTime = new TextComponent(mWindow);
+	mLabelTime->setOrigin(0.5f, 0.5f);
+	mLabelTime->setPosition(Renderer::getScreenWidth() / 2.0f, Renderer::getScreenHeight() / 2.0f - fh * 0.4f);
+	mLabelTime->setSize(Renderer::getScreenWidth(), fh);
+	mLabelTime->setHorizontalAlignment(ALIGN_CENTER);
+	mLabelTime->setVerticalAlignment(ALIGN_CENTER);
+	mLabelTime->setColor(0xFFFFFFFF);
+	mLabelTime->setGlowColor(0x00000080);
+	mLabelTime->setGlowSize(4);
+	mLabelTime->setFont(font);
+
+	mLabelDate = new TextComponent(mWindow);
+	mLabelDate->setOrigin(0.5f, 0.5f);
+	mLabelDate->setPosition(Renderer::getScreenWidth() / 2.0f, Renderer::getScreenHeight() / 2.0f + fh * 0.5f);
+	mLabelDate->setSize(Renderer::getScreenWidth(), fh * 0.5f);
+	mLabelDate->setHorizontalAlignment(ALIGN_CENTER);
+	mLabelDate->setVerticalAlignment(ALIGN_CENTER);
+	mLabelDate->setColor(0xD0D0D0FF);
+	mLabelDate->setGlowColor(0x00000060);
+	mLabelDate->setGlowSize(2);
+	mLabelDate->setFont(ph, sz * 0.4f);
+
+	time_t now = time(NULL);
+	struct tm* timeinfo = localtime(&now);
+	char timeBuffer[64];
+	char dateBuffer[64];
+	strftime(timeBuffer, sizeof(timeBuffer), "%H:%M:%S", timeinfo);
+	strftime(dateBuffer, sizeof(dateBuffer), "%Y-%m-%d", timeinfo);
+	mLabelTime->setText(std::string(timeBuffer));
+	mLabelDate->setText(std::string(dateBuffer));
+}
+
+ClockScreenSaver::~ClockScreenSaver()
+{
+	delete mLabelTime;
+	mLabelTime = nullptr;
+	delete mLabelDate;
+	mLabelDate = nullptr;
+}
+
+static void drawClockQuad(const Vector2f& a, const Vector2f& b, const Vector2f& c, const Vector2f& d, unsigned int color)
+{
+	const unsigned int col = Renderer::convertColor(color);
+	Renderer::Vertex vertices[4] = {
+		Renderer::Vertex(a, Vector2f(0, 0), col),
+		Renderer::Vertex(b, Vector2f(0, 0), col),
+		Renderer::Vertex(c, Vector2f(0, 0), col),
+		Renderer::Vertex(d, Vector2f(0, 0), col)
+	};
+	Renderer::drawTriangleStrips(vertices, 4);
+}
+
+static void addClockLine(std::vector<Renderer::Vertex>& vertices, const Vector2f& a, const Vector2f& b, unsigned int color)
+{
+	const unsigned int col = Renderer::convertColor(color);
+	vertices.push_back(Renderer::Vertex(a, Vector2f(0, 0), col));
+	vertices.push_back(Renderer::Vertex(b, Vector2f(0, 0), col));
+}
+
+static void drawClockHand(const Vector2f& center, float angle, float length, float width, unsigned int color)
+{
+	const Vector2f dir(std::sin(angle), -std::cos(angle));
+	const Vector2f normal(-dir.y(), dir.x());
+	const Vector2f base = center - dir * (width * 0.5f);
+	const Vector2f tip = center + dir * length;
+	drawClockQuad(
+		base - normal * (width * 0.5f),
+		base + normal * (width * 0.5f),
+		tip - normal * (width * 0.5f),
+		tip + normal * (width * 0.5f), color);
+}
+
+void ClockScreenSaver::render(const Transform4x4f& transform)
+{
+	Renderer::setMatrix(Transform4x4f::Identity());
+	Renderer::drawRect(0.0f, 0.0f, Renderer::getScreenWidth(), Renderer::getScreenHeight(), 0x000000FF);
+
+	if (Settings::getInstance()->getString("ClockScreensaverStyle") == "analog")
+	{
+		// console_detect reports the native panel size; use its shorter side so
+		// portrait and landscape panels both get a centered square clock.
+		// Query once: this render path runs every frame.
+		static int panelShortSide = 0;
+		if (panelShortSide == 0)
+		{
+			int sw = Renderer::getScreenWidth();
+			int sh = Renderer::getScreenHeight();
+			std::string res = getShOutput("/usr/local/bin/console_detect -r 2>/dev/null");
+			int rw = 0, rh = 0;
+			if (sscanf(res.c_str(), "%dx%d", &rw, &rh) == 2 && rw > 0 && rh > 0)
+			{
+				sw = rw;
+				sh = rh;
+			}
+			panelShortSide = std::min(sw, sh);
+		}
+
+		const float side = panelShortSide * 0.82f;
+		const float w = Renderer::getScreenWidth();
+		const float h = Renderer::getScreenHeight();
+		const Vector2f center(w * 0.5f, h * 0.5f);
+		const float radius = side * 0.5f;
+
+		Renderer::drawRoundRect(center.x() - radius, center.y() - radius, side, side, radius, 0x20242EFF);
+		Renderer::drawRoundRect(center.x() - radius * 0.945f, center.y() - radius * 0.945f, side * 0.945f, side * 0.945f, radius * 0.945f, 0x090B10FF);
+
+		std::vector<Renderer::Vertex> minuteTicks;
+		minuteTicks.reserve(120);
+		for (int i = 0; i < 60; i++)
+		{
+			const float angle = i * 6.0f * ES_PI / 180.0f;
+			const Vector2f dir(std::sin(angle), -std::cos(angle));
+			const Vector2f normal(-dir.y(), dir.x());
+			const bool hour = (i % 5) == 0;
+			const float inner = radius * (hour ? 0.76f : 0.84f);
+			const float outer = radius * 0.91f;
+			const float width = hour ? 4.0f : 1.5f;
+			if (hour)
+				drawClockQuad(
+					center + dir * inner - normal * width,
+					center + dir * inner + normal * width,
+					center + dir * outer - normal * width,
+					center + dir * outer + normal * width,
+					0xE8E8F0FF);
+			else
+				addClockLine(minuteTicks, center + dir * inner, center + dir * outer, 0x777C88FF);
+		}
+		if (!minuteTicks.empty())
+			Renderer::drawLines(minuteTicks.data(), minuteTicks.size());
+
+		time_t now = time(NULL);
+		struct tm* ti = localtime(&now);
+		const float sec = ti->tm_sec;
+		const float min = ti->tm_min + sec / 60.0f;
+		const float hr = (ti->tm_hour % 12) + min / 60.0f;
+		drawClockHand(center, hr * ES_PI / 6.0f, radius * 0.50f, 9.0f, 0xE8E8F0FF);
+		drawClockHand(center, min * ES_PI / 30.0f, radius * 0.72f, 6.0f, 0xE8E8F0FF);
+		drawClockHand(center, sec * ES_PI / 30.0f, radius * 0.80f, 2.0f, 0xFF5A5AFF);
+
+		Renderer::drawRoundRect(center.x() - radius * 0.035f, center.y() - radius * 0.035f, radius * 0.07f, radius * 0.07f, radius * 0.035f, 0xE8E8F0FF);
+
+		if (mLabelDate)
+		{
+			mLabelDate->setPosition(center.x(), center.y() + radius * 0.53f);
+			mLabelDate->setSize(w, radius * 0.2f);
+			mLabelDate->render(transform);
+		}
+		return;
+	}
+
+	if (mLabelTime)
+		mLabelTime->render(transform);
+	if (mLabelDate)
+		mLabelDate->render(transform);
+}
+
+void ClockScreenSaver::update(int deltaTime)
+{
+	GuiComponent::update(deltaTime);
+	mDateTimeUpdateAccumulator += deltaTime;
+	if (mDateTimeUpdateAccumulator >= DATE_TIME_UPDATE_INTERVAL)
+	{
+		mDateTimeUpdateAccumulator -= DATE_TIME_UPDATE_INTERVAL;
+		time_t now = time(NULL);
+		if (now != mDateTimeLastUpdate)
+		{
+			mDateTimeLastUpdate = now;
+			struct tm* timeinfo = localtime(&now);
+			char timeBuffer[64];
+			char dateBuffer[64];
+			strftime(timeBuffer, sizeof(timeBuffer), "%H:%M:%S", timeinfo);
+			strftime(dateBuffer, sizeof(dateBuffer), "%Y-%m-%d", timeinfo);
+			if (mLabelTime)
+				mLabelTime->setText(std::string(timeBuffer));
+			if (mLabelDate)
+				mLabelDate->setText(std::string(dateBuffer));
+		}
 	}
 }
