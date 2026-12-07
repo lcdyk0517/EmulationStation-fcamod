@@ -15,6 +15,7 @@
 #include "guis/GuiGeneralScreensaverOptions.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiWifi.h"
+#include "guis/GuiHotspot.h"
 #include "guis/GuiJoystickCalibration.h"
 #include "guis/arkos4clone/HardwareInfo.h"
 #include "guis/arkos4clone/HotkeyConfig.h"
@@ -244,6 +245,10 @@ void GuiMenu::openWifiSettings()
 
 	s->addEntry(_("WIFI LIST"), true, [this] {
 		mWindow->pushGui(new GuiWifi(mWindow));
+	}, "iconNetwork");
+
+	s->addEntry(_("HOTSPOT MANAGEMENT"), true, [this] {
+		mWindow->pushGui(new GuiHotspot(mWindow));
 	}, "iconNetwork");
 
 	auto addRemoteService = [this, s](const char* label, const char* service)

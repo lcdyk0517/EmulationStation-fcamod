@@ -2028,3 +2028,57 @@ msgstr "联机大厅"
 
 msgid "Stop ZeroTier"
 msgstr "停止 ZeroTier"
+
+msgid "HOTSPOT MANAGEMENT"
+msgstr "热点管理"
+
+msgid "ENABLE HOTSPOT"
+msgstr "启用热点"
+
+msgid "HOTSPOT SSID"
+msgstr "热点名称"
+
+msgid "HOTSPOT PASSWORD"
+msgstr "热点密码"
+
+msgid "ENCRYPTION"
+msgstr "加密方式"
+
+msgid "WPA2 + WPA3"
+msgstr "WPA2 + WPA3"
+
+msgid "OPEN NETWORK"
+msgstr "开放网络"
+
+msgid "CONNECTED DEVICES"
+msgstr "已连接设备"
+
+msgid "KICK CLIENT"
+msgstr "踢下线"
+
+msgid "CLIENT KICKED"
+msgstr "已踢下线"
+
+msgid "NO CLIENTS CONNECTED"
+msgstr "没有已连接设备"
+
+msgid "CLIENTS"
+msgstr "台设备"
+
+msgid "HOTSPOT SETTINGS SAVED"
+msgstr "热点设置已保存"
+
+msgid "HOTSPOT STARTED"
+msgstr "热点已开启"
+
+msgid "HOTSPOT STOPPED"
+msgstr "热点已关闭"
+
+msgid "HOTSPOT FAILED"
+msgstr "热点操作失败"
+
+msgid "SET A HOTSPOT PASSWORD FIRST"
+msgstr "请先设置热点密码"
+
+msgid "HOTSPOT SSID CANNOT BE EMPTY"
+msgstr "热点名称不能为空"

@@ -33,6 +33,7 @@ set(ES_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSlideshowScreensaverOptions.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifi.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHotspot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiJoystickCalibration.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSettings.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiScraperMulti.h
@@ -98,6 +99,7 @@ set(ES_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiSlideshowScreensaverOptions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiMenu.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifi.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHotspot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.h
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HardwareInfo.h
