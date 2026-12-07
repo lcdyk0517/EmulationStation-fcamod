@@ -166,6 +166,10 @@ void GuiMenu::openDArkOSSettings()
 
 	if (Utils::FileSystem::exists("/var/run/drmConn"))
 		s->addEntry(_("DISPLAY SETTINGS"), true, [this] { openDisplaySettings(); }, "iconBrightnessctl");
+	if (hwInfo.find("HDMI_SUPPORT=1") != std::string::npos &&
+	    Utils::FileSystem::exists("/usr/local/bin/display-mode"))
+		s->addEntry(_("DISPLAY MODE"), true, [this] { openHdmiResolutionSettings(); },
+			"iconBrightnessctl");
 
 	if (UIModeController::getInstance()->isUIModeFull() ||
 	    Utils::FileSystem::exists("/sys/devices/platform/play_joystick") ||
@@ -1413,6 +1417,44 @@ void GuiMenu::openFanSettings()
 			LOG(LogWarning) << "fanctl failed";
 	});
 	s->addWithLabel(_("FAN SPEED"), fanLevel);
+
+	mWindow->pushGui(s);
+}
+
+void GuiMenu::openHdmiResolutionSettings()
+{
+	auto s = new GuiSettings(mWindow, _("DISPLAY MODE"));
+
+	auto addMode = [this, s](const char* label, const char* mode)
+	{
+		s->addEntry(label, true, [this, mode]
+		{
+			std::string arg(mode);
+			mWindow->pushGui(new GuiMsgBox(mWindow, _("SWITCH HDMI RESOLUTION AND REBOOT?"), _("YES"),
+				[arg] {
+					const std::string cmd =
+						"sudo /usr/local/bin/display-mode hdmi " + arg + "; sudo reboot";
+					if (system(cmd.c_str()) != 0)
+						LOG(LogWarning) << "HDMI resolution switch failed";
+				}, _("NO"), nullptr));
+		}, "iconBrightnessctl");
+	};
+
+	s->addEntry(_("INTERNAL PANEL"), true, [this]
+	{
+		mWindow->pushGui(new GuiMsgBox(mWindow, _("SWITCH TO INTERNAL PANEL AND REBOOT?"), _("YES"),
+			[] {
+				if (system("sudo /usr/local/bin/display-mode panel; sudo reboot") != 0)
+					LOG(LogWarning) << "panel switch failed";
+			}, _("NO"), nullptr));
+	}, "iconBrightnessctl");
+
+	addMode("HDMI 1920X1080P60", "1080p");
+	addMode("HDMI 1280X720P60",  "720p");
+	addMode("HDMI 720X480P60",   "720x480");
+	addMode("HDMI 640X480P60",   "640x480");
+	addMode("HDMI 1280X960P60",  "960p");
+	addMode("HDMI 1600X1200P60", "1200p");
 
 	mWindow->pushGui(s);
 }

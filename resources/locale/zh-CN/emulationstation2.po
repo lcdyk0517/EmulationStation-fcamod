@@ -225,6 +225,21 @@ msgstr "显示"
 msgid "DISPLAY SETTINGS"
 msgstr "显示设置"
 
+msgid "DISPLAY MODE"
+msgstr "显示模式"
+
+msgid "SWITCH DISPLAY MODE AND REBOOT?"
+msgstr "切换显示模式并重启？"
+
+msgid "INTERNAL PANEL"
+msgstr "内屏"
+
+msgid "SWITCH TO INTERNAL PANEL AND REBOOT?"
+msgstr "切换到内屏并重启？"
+
+msgid "SWITCH HDMI RESOLUTION AND REBOOT?"
+msgstr "切换 HDMI 分辨率并重启？"
+
 msgid "DISPLAY SONG TITLES"
 msgstr "显示歌曲标题"
 
