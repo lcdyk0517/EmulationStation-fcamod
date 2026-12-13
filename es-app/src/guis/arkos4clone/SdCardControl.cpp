@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 #include "utils/FileSystemUtil.h"
@@ -474,7 +475,14 @@ namespace SdCardControl
             std::system(("sudo mkdir -p " + ArkOSUtil::shellQuote(want)).c_str());
 
         if (sd2)
+        {
+            // ext4/f2fs cards are mounted without uid=, and syncRoms2Dirs()
+            // creates /roms2/tools with sudo, so it can be root's; the copy
+            // below and the Tools scripts run as the ark user
+            if (access(want.c_str(), W_OK) != 0)
+                std::system(("sudo chown ark:ark " + ArkOSUtil::shellQuote(want) + " 2>/dev/null").c_str());
             seedSd2Tools();
+        }
 
         if (sameDirectory(TOOLS_MOUNT, want))
             return ToolsResult::Unchanged;
