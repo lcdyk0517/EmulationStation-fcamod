@@ -56,6 +56,24 @@ namespace SdCardControl
     // Sync missing subdirectories from /roms to /roms2.
     bool syncRoms2Dirs();
 
+    enum class ToolsResult
+    {
+        Changed,    // /opt/system/Tools was rebound to the mode's tools dir
+        Unchanged,  // it already showed the mode's tools dir
+        Failed      // the bind mount could not be set up
+    };
+
+    // Point /opt/system/Tools at /roms2/tools in sd2/dual mode and back at
+    // /roms/tools in sd1 mode, the way ArkOS's "Switch to SD2" does. The
+    // "# roms2" fstab marker tells PortMaster its ports live on /roms2, and
+    // PortMaster then expects its own files under /roms2/tools; with Tools
+    // left on /roms/tools the PortMaster app and the port scripts use
+    // different folders (runtimes, config and self-updates end up on the
+    // wrong card). Before switching to /roms2/tools, top-level Tools entries
+    // missing there are copied over from /roms/tools, except PortMaster
+    // itself (too large to copy silently: install it again in this mode).
+    ToolsResult bindToolsDir(RomsMode mode);
+
     // Startup hook: resolve mode, guarantee /roms2 mount for sd2/dual,
     // then apply the matching cfg before SystemData::loadConfig() runs.
     void applyRomsModeOnStartup();

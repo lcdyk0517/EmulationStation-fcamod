@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <sys/stat.h>
+#include <vector>
 
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
@@ -396,6 +397,118 @@ namespace SdCardControl
     }
 
     // ------------------------------------------------------------------
+    // tools bind mount
+    // ------------------------------------------------------------------
+
+    static const char* TOOLS_MOUNT = "/opt/system/Tools";
+    static const char* SD1_TOOLS = "/roms/tools";
+    static const char* SD2_TOOLS = "/roms2/tools";
+
+    // True when both paths are the same directory. Works through bind
+    // mounts, which share the inode, so it shows which card a bind of
+    // TOOLS_MOUNT comes from without parsing /proc/self/mountinfo.
+    static bool sameDirectory(const std::string& a, const std::string& b)
+    {
+        struct stat sa, sb;
+        if (stat(a.c_str(), &sa) != 0 || stat(b.c_str(), &sb) != 0)
+            return false;
+        return S_ISDIR(sa.st_mode) && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    }
+
+    // Copy top-level /roms/tools entries that /roms2/tools lacks. PortMaster
+    // is left out: with its runtimes it can be gigabytes, and a fresh
+    // install (Install.PortMaster.sh is copied) is the supported way.
+    static void seedSd2Tools()
+    {
+        DIR* dir = opendir(SD1_TOOLS);
+        if (dir == nullptr)
+            return;
+
+        std::vector<std::string> names;
+        struct dirent* entry;
+        while ((entry = readdir(dir)) != nullptr)
+        {
+            std::string name = entry->d_name;
+            if (name == "." || name == ".." || name == "PortMaster" || name == "PortMaster.sh")
+                continue;
+            names.push_back(name);
+        }
+        closedir(dir);
+
+        for (const std::string& name : names)
+        {
+            std::string src = std::string(SD1_TOOLS) + "/" + name;
+            std::string dst = std::string(SD2_TOOLS) + "/" + name;
+            struct stat st;
+            if (lstat(dst.c_str(), &st) == 0)
+                continue;
+
+            // copy under a temporary name so an interrupted or failed copy
+            // (e.g. SD2 full) is retried next time instead of looking done
+            std::string tmp = dst + ".es-copy";
+            std::string cmd = "rm -rf " + ArkOSUtil::shellQuote(tmp)
+                            + " && cp -r " + ArkOSUtil::shellQuote(src) + " " + ArkOSUtil::shellQuote(tmp)
+                            + " && mv " + ArkOSUtil::shellQuote(tmp) + " " + ArkOSUtil::shellQuote(dst);
+            if (std::system(cmd.c_str()) == 0)
+                LOG(LogInfo) << "SdCardControl: copied " << src << " to " << dst;
+            else
+            {
+                std::system(("rm -rf " + ArkOSUtil::shellQuote(tmp)).c_str());
+                LOG(LogWarning) << "SdCardControl: could not copy " << src << " to " << dst;
+            }
+        }
+    }
+
+    ToolsResult bindToolsDir(RomsMode mode)
+    {
+        const bool sd2 = (mode != RomsMode::Sd1);
+        const std::string want = sd2 ? SD2_TOOLS : SD1_TOOLS;
+
+        if (sd2 && !isMountPoint(roms2))
+        {
+            LOG(LogWarning) << "SdCardControl: " << roms2 << " is not mounted, leaving " << TOOLS_MOUNT << " alone";
+            return ToolsResult::Failed;
+        }
+
+        if (!Utils::FileSystem::exists(want))
+            std::system(("sudo mkdir -p " + ArkOSUtil::shellQuote(want)).c_str());
+
+        if (sd2)
+            seedSd2Tools();
+
+        if (sameDirectory(TOOLS_MOUNT, want))
+            return ToolsResult::Unchanged;
+
+        // Drop the binds stacked on TOOLS_MOUNT until the wanted directory
+        // shows through (switching back to sd1 usually ends at the fstab
+        // bind of /roms/tools). A busy mount stays, and the new bind is
+        // stacked on top of it below.
+        for (int i = 0; i < 4 && isMountPoint(TOOLS_MOUNT); i++)
+        {
+            if (std::system(("sudo umount " + std::string(TOOLS_MOUNT) + " 2>/dev/null").c_str()) != 0)
+                break;
+            if (sameDirectory(TOOLS_MOUNT, want))
+            {
+                LOG(LogInfo) << "SdCardControl: " << TOOLS_MOUNT << " now shows " << want;
+                return ToolsResult::Changed;
+            }
+        }
+
+        std::string cmd = "sudo mkdir -p " + std::string(TOOLS_MOUNT)
+                        + " && sudo mount --bind " + ArkOSUtil::shellQuote(want) + " " + TOOLS_MOUNT + " 2>&1";
+        std::string out = ArkOSUtil::executeCommand(cmd);
+        if (sameDirectory(TOOLS_MOUNT, want))
+        {
+            LOG(LogInfo) << "SdCardControl: bound " << want << " on " << TOOLS_MOUNT;
+            return ToolsResult::Changed;
+        }
+
+        LOG(LogError) << "SdCardControl: failed to bind " << want << " on " << TOOLS_MOUNT
+                      << (out.empty() ? "" : (": " + out));
+        return ToolsResult::Failed;
+    }
+
+    // ------------------------------------------------------------------
     // startup hook
     // ------------------------------------------------------------------
 
@@ -419,5 +532,6 @@ namespace SdCardControl
 
         LOG(LogInfo) << "SdCardControl: saved mode '" << modeToString(saved) << "', effective mode '" << modeToString(effective) << "'";
         applyCfg(effective); // best effort; result logged by applyCfg
+        bindToolsDir(effective); // best effort; result logged by bindToolsDir
     }
 }

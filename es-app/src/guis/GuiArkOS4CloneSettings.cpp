@@ -2078,7 +2078,11 @@ void GuiArkOS4CloneSettings::doSdCardSwitch(SdCardControl::RomsMode mode)
     // sd1. Best effort; mounting itself stays with mountRoms2().
     updateFstabEntry(mode);
 
-    if (result == ApplyResult::Unchanged)
+    // Tools (PortMaster) must sit on the same card the "# roms2" marker
+    // sends ports to. Best effort; failures are logged.
+    ToolsResult toolsResult = bindToolsDir(mode);
+
+    if (result == ApplyResult::Unchanged && toolsResult != ToolsResult::Changed)
     {
         window->pushGui(new GuiMsgBox(window, _("MODE ALREADY ACTIVE"), _("OK")));
         return;
