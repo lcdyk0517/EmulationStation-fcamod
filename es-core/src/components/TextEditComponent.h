@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_TEXT_EDIT_COMPONENT_H
 #define ES_CORE_COMPONENTS_TEXT_EDIT_COMPONENT_H
@@ -14,7 +13,7 @@ class TextEditComponent : public GuiComponent
 {
 public:
 	TextEditComponent(Window* window);
-
+	
 	void textInput(const char* text) override;
 	bool input(InputConfig* config, Input input) override;
 	void update(int deltaTime) override;
@@ -35,9 +34,11 @@ public:
 
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
-	void startEditing(); // batocera
-	void stopEditing(); // batocera
+	void startEditing(); 
+	void stopEditing(); 
+
 private:
+	bool hasAnyKeyPressed();
 
 	void onTextChanged();
 	void onCursorChanged();
@@ -65,6 +66,7 @@ private:
 	std::unique_ptr<TextCache> mTextCache;
 
 	int mBlinkTime;
+	bool mDeferTextInputStart;
 };
 
 #endif // ES_CORE_COMPONENTS_TEXT_EDIT_COMPONENT_H

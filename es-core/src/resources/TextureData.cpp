@@ -1,24 +1,38 @@
-#include <string>
 #include "resources/TextureData.h"
 
 #include "math/Misc.h"
-#include "renderers/Renderer.h" 
+#include "renderers/Renderer.h"
 #include "resources/ResourceManager.h"
 #include "ImageIO.h"
 #include "Log.h"
 #include <nanosvg/nanosvg.h>
 #include <nanosvg/nanosvgrast.h>
-#include <assert.h>
 #include <string.h>
+#include <algorithm>
+#include <vlc/vlc.h>
+
+#include "Settings.h"
+#include "utils/ZipFile.h"
+#include "utils/StringUtil.h"
+#include "utils/FileSystemUtil.h"
+#include "utils/StringListLock.h"
+#include "Paths.h"
 
 #define DPI 96
 
-bool TextureData::OPTIMIZEVRAM = false;
+#define OPTIMIZEVRAM Settings::getInstance()->getBool("OptimizeVRAM")
 
-TextureData::TextureData(bool tile, bool linear) : mTile(tile), mLinear(linear), mTextureID(0), mDataRGBA(nullptr), mScalable(false),
-									  mWidth(0), mHeight(0), mSourceWidth(0.0f), mSourceHeight(0.0f), mMaxSize(MaxSizeInfo()), mPackedSize(Vector2i(0,0)), mBaseSize(Vector2i(0, 0))
+IPdfHandler* TextureData::PdfHandler = nullptr;
+
+TextureData::TextureData(bool tile, bool linear) : 
+	mTile(tile), mLinear(linear), mTextureID(0), mDataRGBA(nullptr), mScalable(false), mDynamic(true), mReloadable(false),
+#if defined(USE_OPENGLES_30)
+	mMipmapped(false),
+#endif
+	mSize(Vector2i::Zero()), mPhysicalSize(Vector2f::Zero()), mMaxSize(MaxSizeInfo::Empty)
 {
 	mIsExternalDataRGBA = false;
+	mRequired = false;
 }
 
 TextureData::~TextureData()
@@ -26,6 +40,46 @@ TextureData::~TextureData()
 	releaseVRAM();
 	releaseRAM();
 }
+
+#if defined(USE_OPENGLES_30)
+size_t TextureData::getMemoryUsage(MemoryUsageType type)
+{
+	const size_t width = mSize.x() > 0 ? static_cast<size_t>(mSize.x()) : 0;
+	const size_t height = mSize.y() > 0 ? static_cast<size_t>(mSize.y()) : 0;
+	const size_t baseSize = width * height * 4;
+
+	bool accountForMipmaps = mMipmapped;
+	if (type == MemoryUsageType::Estimated && !accountForMipmaps)
+	{
+		accountForMipmaps = mReloadable && !mIsExternalDataRGBA && mLinear && !mTile &&
+			!Utils::FileSystem::isVideo(mPath) && (mSize.x() >= 256 || mSize.y() >= 256);
+	}
+
+	size_t textureSize = baseSize;
+	if (accountForMipmaps && width > 0 && height > 0)
+	{
+		textureSize = 0;
+		size_t levelWidth = width;
+		size_t levelHeight = height;
+		while (true)
+		{
+			textureSize += levelWidth * levelHeight * 4;
+			if (levelWidth == 1 && levelHeight == 1)
+				break;
+			levelWidth = std::max<size_t>(1, levelWidth / 2);
+			levelHeight = std::max<size_t>(1, levelHeight / 2);
+		}
+	}
+
+	if (type == MemoryUsageType::RAM)
+		return mDataRGBA != nullptr ? baseSize : 0;
+	if (type == MemoryUsageType::VRAM)
+		return mTextureID != 0 ? textureSize : 0;
+	if (type == MemoryUsageType::Estimated)
+		return textureSize;
+	return mTextureID != 0 ? textureSize : (mDataRGBA != nullptr ? baseSize : 0);
+}
+#endif
 
 void TextureData::initFromPath(const std::string& path)
 {
@@ -39,12 +93,14 @@ bool TextureData::initSVGFromMemory(const unsigned char* fileData, size_t length
 {
 	// If already initialised then don't read again
 	std::unique_lock<std::mutex> lock(mMutex);
-	if (mDataRGBA)
+	if (mDataRGBA || (mTextureID != 0))
 		return true;
 
 	// nsvgParse excepts a modifiable, null-terminated string
 	char* copy = (char*)malloc(length + 1);
-	assert(copy != NULL);
+	if (copy == NULL)
+		return false;
+	
 	memcpy(copy, fileData, length);
 	copy[length] = '\0';
 
@@ -57,232 +113,442 @@ bool TextureData::initSVGFromMemory(const unsigned char* fileData, size_t length
 	}
 
 	if (svgImage->width == 0 || svgImage->height == 0)
+	{
+		nsvgDelete(svgImage);
 		return false;
-
-	// We want to rasterise this texture at a specific resolution. If the source size
-	// variables are set then use them otherwise set them from the parsed file
-	if ((mSourceWidth == 0.0f) && (mSourceHeight == 0.0f))
-	{
-		mSourceWidth = svgImage->width;
-		mSourceHeight = svgImage->height;
-	}
-	else 
-		mSourceWidth = (mSourceHeight * svgImage->width) / svgImage->height; // FCATMP : Always keep source aspect ratio
-
-	mWidth = (size_t)Math::round(mSourceWidth);
-	mHeight = (size_t)Math::round(mSourceHeight);
-
-	if (mWidth == 0)
-	{
-		// auto scale width to keep aspect
-		mWidth = (size_t)Math::round(((float)mHeight / svgImage->height) * svgImage->width);
-	}
-	else if (mHeight == 0)
-	{
-		// auto scale height to keep aspect
-		mHeight = (size_t)Math::round(((float)mWidth / svgImage->width) * svgImage->height);
 	}
 
-	mBaseSize = Vector2i(mWidth, mHeight);
-	
-	if (mMaxSize.x() > 0 && mMaxSize.y() > 0 && mHeight < mMaxSize.y() && mWidth < mMaxSize.x()) // FCATMP
-	{
-		Vector2i sz = ImageIO::adjustPictureSize(Vector2i(mWidth, mHeight), Vector2i(mMaxSize.x(), mMaxSize.y()), mMaxSize.externalZoom());
-		mHeight = sz.y();
-		mWidth = (int)((mHeight * svgImage->width) / svgImage->height);
-	}
-	
-	if (OPTIMIZEVRAM && mMaxSize.x() > 0 && mMaxSize.y() > 0 && (mWidth > mMaxSize.x() || mHeight > mMaxSize.y()))
-	{
-		Vector2i sz = ImageIO::adjustPictureSize(Vector2i(mWidth, mHeight), Vector2i(mMaxSize.x(), mMaxSize.y()), mMaxSize.externalZoom());
-		mHeight = sz.y();	
-		mWidth = (mHeight * svgImage->width) / svgImage->height;
+	float sourceWidth = svgImage->width;
+	float sourceHeight = svgImage->height;
 
-		mPackedSize = Vector2i(mWidth, mHeight);
+	if (mScalableMinimumSize.empty())
+	{
+		sourceWidth = svgImage->width;
+		sourceHeight = svgImage->height;
+		
+		if (!mMaxSize.empty() && sourceWidth < mMaxSize.x() && sourceHeight < mMaxSize.y())
+		{
+			auto sz = ImageIO::adjustPictureSizeF(sourceWidth, sourceHeight, mMaxSize.x(), mMaxSize.y(), mMaxSize.externalZoom());
+			sourceHeight = sz.y();
+			sourceWidth = (sourceHeight * svgImage->width) / svgImage->height; // FCA : Always compute width using source aspect ratio
+		}
 	}
 	else
-		mPackedSize = Vector2i(0, 0);
-	
-	unsigned char* dataRGBA = new unsigned char[mWidth * mHeight * 4];
+	{
+		sourceHeight = mScalableMinimumSize.y();
+		sourceWidth = (sourceHeight * svgImage->width) / svgImage->height; // FCA : Always compute width using source aspect ratio
+	}
 
-	double scale = ((float) ((int) mHeight)) / svgImage->height;
-	double scaleV = ((float) ((int) mWidth)) / svgImage->width;
+	mScalableMinimumSize = Vector2f(sourceWidth, sourceHeight);
+	mPhysicalSize = Vector2f(sourceWidth, sourceHeight);
+
+	size_t width = (size_t)Math::round(sourceWidth);
+	size_t height = (size_t)Math::round(sourceHeight);
+
+	if (width == 0)
+	{
+		// auto scale width to keep aspect
+		width = (size_t)Math::round(((float)height / svgImage->height) * svgImage->width);
+	}
+	else if (height == 0)
+	{
+		// auto scale height to keep aspect
+		height = (size_t)Math::round(((float)width / svgImage->width) * svgImage->height);
+	}
+
+	if (!mMaxSize.empty() && (width > mMaxSize.x() || height > mMaxSize.y()))
+	{
+		auto imageSize = Vector2i(width, height);
+		auto displaySize = Vector2i((int)Math::round(mMaxSize.x()), (int)Math::round(mMaxSize.y()));
+
+		Vector2i sz = ImageIO::adjustPictureSize(imageSize, displaySize, mMaxSize.externalZoom());
+		if (sz.x() == displaySize.x())
+		{
+			width = sz.x();
+			height = Math::round((width * svgImage->height) / svgImage->width);
+		}
+		else
+		{
+			height = sz.y();
+			width = Math::round((height * svgImage->width) / svgImage->height);
+		}
+	}
+	
+	// Never rasterize an SVG larger than the screen
+	const size_t screenWidth = (size_t)Renderer::getScreenWidth();
+	const size_t screenHeight = (size_t)Renderer::getScreenHeight();
+	if (screenWidth > 0 && screenHeight > 0 && (width > screenWidth || height > screenHeight))
+	{
+		const double ratio = std::min((double)screenWidth / (double)width, (double)screenHeight / (double)height);
+		width = std::max<size_t>(1, (size_t)Math::round((float)(width * ratio)));
+		height = std::max<size_t>(1, (size_t)Math::round((float)(height * ratio)));
+	}
+
+	LOG(LogDebug) << "TextureData::initSVGFromMemory " << mPath << " rasterized at " << width << "x" << height
+		<< " (intrinsic " << svgImage->width << "x" << svgImage->height << ", maxSize " << mMaxSize.x() << "x" << mMaxSize.y() << ")";
+
+	mSize = Vector2i(width, height);
+
+	if (width * height <= 0)
+	{
+		LOG(LogError) << "Error parsing SVG image size.";
+		return false;
+	}
+
+	auto dataRGBA = allocateImagePixels(width * height * 4);
+	if (!dataRGBA)
+	{
+		nsvgDelete(svgImage);
+		return false;
+	}
+
+	double scale = ((float)((int)height)) / svgImage->height;
+	double scaleV = ((float)((int)width)) / svgImage->width;
 	if (scaleV < scale)
 		scale = scaleV;
 
 	NSVGrasterizer* rast = nsvgCreateRasterizer();
-	nsvgRasterize(rast, svgImage, 0, 0, scale, dataRGBA, (int)mWidth, (int)mHeight, (int)mWidth * 4);
+	nsvgRasterize(rast, svgImage, 0, 0, scale, dataRGBA.get(), (int)width, (int)height, (int)width * 4);
 	nsvgDeleteRasterizer(rast);
+	nsvgDelete(svgImage);
 
-	ImageIO::flipPixelsVert(dataRGBA, mWidth, mHeight);
-
-	mDataRGBA = dataRGBA;
+	mDataRGBA = dataRGBA.release();
 
 	return true;
 }
 
-bool TextureData::isRequiredTextureSizeOk()
+bool TextureData::initAnimatedFrame(AnimatedImage& animation)
 {
-	if (!OPTIMIZEVRAM)
-		return true;
-
-	if (mPackedSize == Vector2i(0, 0))
-		return true;
-
-	if (mBaseSize == Vector2i(0, 0))
-		return true;
-
-	if (mMaxSize.empty())
-		return true;
-
-	if ((int) mMaxSize.x() <= mPackedSize.x() || (int) mMaxSize.y() <= mPackedSize.y())
-		return true;
-
-	if (mBaseSize.x() <= mPackedSize.x() || mBaseSize.y() <= mPackedSize.y())
-		return true;
-
-	return false;
+	const int index = Utils::String::toInteger(mPath.substr(mPath.rfind(',') + 1));
+	return initImageFromMemory(nullptr, 0, index, &animation);
 }
 
-bool TextureData::initImageFromMemory(const unsigned char* fileData, size_t length)
+bool TextureData::initImageFromMemory(const unsigned char* fileData, size_t length, int subImageIndex, AnimatedImage* animation)
 {
-	size_t width, height;
+	if (!animation && length == 0)
+		return false;
 
 	// If already initialised then don't read again
-	{
-		std::unique_lock<std::mutex> lock(mMutex);
-		if (mDataRGBA)
-			return true;
-	}
+	if (isLoaded())
+		return true;
+
+	// Don't load images greater than screen resolution
+	MaxSizeInfo maxSize(Renderer::getScreenWidth(), Renderer::getScreenHeight(), false);
+	if (OPTIMIZEVRAM && !mMaxSize.empty() && mMaxSize.x() < maxSize.x() && mMaxSize.y() < maxSize.y())
+		maxSize = mMaxSize;
+		
+	auto oldSize = mSize;
+
+	size_t width, height;
+	Vector2i size;
+	Vector2i physicalSize;
+	auto imageRGBA = animation
+		? animation->renderFrame(subImageIndex, &maxSize, width, height, &physicalSize, &size)
+		: ImageIO::loadFromMemoryRGBA32(fileData, length, width, height, &maxSize, &physicalSize, &size, subImageIndex);
 	
+	mPhysicalSize = Vector2f(physicalSize.x(), physicalSize.y());
+	mSize = size.empty() ? physicalSize : size;
+	mScalable = false;
 
-	auto x = OPTIMIZEVRAM ? mMaxSize.x() : Renderer::getScreenWidth();
-	if (x > Renderer::getScreenWidth())
-		x = Renderer::getScreenWidth();
-
-	auto y = OPTIMIZEVRAM ? mMaxSize.y() : Renderer::getScreenHeight();
-	if (y > Renderer::getScreenHeight())
-		y = Renderer::getScreenHeight();
-
-	unsigned char* imageRGBA = ImageIO::loadFromMemoryRGBA32Ex((const unsigned char*)(fileData), length, width, height, x, y, mMaxSize.externalZoom(), mBaseSize, mPackedSize);
-	if (imageRGBA == NULL)
+	if (imageRGBA == nullptr)
 	{
 		LOG(LogError) << "Could not initialize texture from memory, invalid data!  (file path: " << mPath << ", data ptr: " << (size_t)fileData << ", reported size: " << length << ")";
 		return false;
 	}
 
-	mSourceWidth = (float) width;
-	mSourceHeight = (float) height;
-	mScalable = false;
-
-	return initFromRGBAEx(imageRGBA, width, height);
+	return initFromRGBA(imageRGBA.release(), width, height, false);
 }
 
-
-void TextureData::setMaxSize(MaxSizeInfo maxSize)
+bool TextureData::initFromRGBA(unsigned char* dataRGBA, size_t width, size_t height, bool copyData)
 {
-	if (mSourceWidth == 0 || mSourceHeight == 0)
-		mMaxSize = maxSize;
+	// If already initialised then don't read again
+	std::unique_lock<std::mutex> lock(mMutex);
+
+	if (mIsExternalDataRGBA)
+	{
+		mIsExternalDataRGBA = false;
+		mDataRGBA = nullptr;
+	}
+
+	if (mDataRGBA)
+	{
+		if (!copyData) std::free(dataRGBA);
+		return true;
+	}
+
+	if (copyData)
+	{
+		// Take a copy
+		mDataRGBA = allocateImagePixels(width * height * 4).release();
+		if (!mDataRGBA) return false;
+		memcpy(mDataRGBA, dataRGBA, width * height * 4);
+	}
 	else
-	{
-		Vector2i value = ImageIO::adjustPictureSize(Vector2i(mSourceWidth, mSourceHeight), Vector2i(mMaxSize.x(), mMaxSize.y()), mMaxSize.externalZoom());
-		Vector2i newVal = ImageIO::adjustPictureSize(Vector2i(mSourceWidth, mSourceHeight), Vector2i(maxSize.x(), maxSize.y()), mMaxSize.externalZoom());
+		mDataRGBA = dataRGBA;
 
-		if (newVal.x() > value.x() || newVal.y() > value.y())
-			mMaxSize = maxSize;
+	mSize = Vector2i(width, height);
 
-		//if (mMaxSize.x() < maxSize.x() || mMaxSize.y() < maxSize.y())
-	}
-};
-
-
-bool TextureData::initFromRGBA(const unsigned char* dataRGBA, size_t width, size_t height)
-{
-	// If already initialised then don't read again
-	std::unique_lock<std::mutex> lock(mMutex);
-
-	if (mIsExternalDataRGBA)
-	{
-		mIsExternalDataRGBA = false;
-		mDataRGBA = nullptr;
-	}
-
-	if (mDataRGBA)
-		return true;
-
-	// Take a copy
-	mDataRGBA = new unsigned char[width * height * 4];
-	memcpy(mDataRGBA, dataRGBA, width * height * 4);
-	mWidth = width;
-	mHeight = height;
-	return true;
-}
-
-bool TextureData::initFromRGBAEx(unsigned char* dataRGBA, size_t width, size_t height)
-{
-	// If already initialised then don't read again
-	std::unique_lock<std::mutex> lock(mMutex);
-
-	if (mIsExternalDataRGBA)
-	{
-		mIsExternalDataRGBA = false;
-		mDataRGBA = nullptr;
-	}
-
-	if (mDataRGBA)
-		return true;
-
-	// Take a copy
-	mDataRGBA = dataRGBA;
-	mWidth = width;
-	mHeight = height;
+	if (copyData)
+		mPhysicalSize = Vector2f(mSize.x(), mSize.y());
 
 	return true;
 }
 
-bool TextureData::initFromExternalRGBA(unsigned char* dataRGBA, size_t width, size_t height)
+bool TextureData::updateFromExternalRGBA(unsigned char* dataRGBA, size_t width, size_t height)
 {
-	// If already initialised then don't read again
 	std::unique_lock<std::mutex> lock(mMutex);
 
 	if (!mIsExternalDataRGBA && mDataRGBA != nullptr)
-		delete[] mDataRGBA;
+		std::free(mDataRGBA);
+
+#if defined(USE_OPENGLES_30)
+	const bool dimensionsChanged = mSize.x() != static_cast<int>(width) || mSize.y() != static_cast<int>(height);
+#endif
 
 	mIsExternalDataRGBA = true;
 	mDataRGBA = dataRGBA;
-	mWidth = width;
-	mHeight = height;
+	mSize = Vector2i(width, height);
+	mPhysicalSize = Vector2f(width, height);
 
 	if (mTextureID != 0)
-		Renderer::updateTexture(mTextureID, Renderer::Texture::RGBA, -1, -1, mWidth, mHeight, mDataRGBA);
+	{
+#if defined(USE_OPENGLES_30)
+		if (dimensionsChanged || mMipmapped)
+		{
+			Renderer::destroyTexture(mTextureID);
+			mTextureID = Renderer::createTexture(Renderer::Texture::RGBA, mLinear, mTile, width, height, mDataRGBA);
+			mMipmapped = false;
+		}
+		else
+#endif
+			Renderer::updateTexture(mTextureID, Renderer::Texture::RGBA, 0, 0, width, height, mDataRGBA);
+	}
 
 	return true;
 }
 
-bool TextureData::load(bool updateCache)
-{
-	bool retval = false;
+// Avoid multiple extraction in the same file at the same time
+static Utils::StringListLockType mImageExtractorLock;
 
-	// Need to load. See if there is a file
-	if (!mPath.empty())
+#if WIN32
+extern void _checkUpgradedVlcVersion();
+#endif
+
+bool TextureData::loadFromVideo()
+{
+	Utils::StringListLock lock(mImageExtractorLock, mPath);
+
+	auto val = Utils::FileSystem::createRelativePath(Utils::FileSystem::changeExtension(mPath, ".jpg"), Paths::getHomePath(), true);
+	val = Utils::String::replace(val, "~/../", "./");
+
+	std::string localFile = Utils::FileSystem::resolveRelativePath(val, Paths::getUserEmulationStationPath() + "/tmp/videothumbs/", true);
+
+	if (Utils::FileSystem::exists(localFile))
+	{
+		auto date = Utils::FileSystem::getFileCreationDate(localFile);
+		auto duration = Utils::Time::DateTime::now().elapsedSecondsSince(date);
+		if (duration > 62 * 86400) // 2 months
+			Utils::FileSystem::removeFile(localFile);
+	}
+
+	if (!Utils::FileSystem::exists(localFile))
+	{
+		Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(localFile));
+
+		libvlc_instance_t *vlcInstance = nullptr;
+		libvlc_media_t *vlcMedia = nullptr;
+		libvlc_media_player_t *vlcMediaPlayer = nullptr;
+
+		std::vector<std::string> cmdline;
+		cmdline.push_back("--quiet");
+		cmdline.push_back("--rate=1");
+		cmdline.push_back("--video-filter=scene");
+		cmdline.push_back("--intf=dummy");
+		cmdline.push_back("--vout=dummy");
+		cmdline.push_back("--scene-format=jpeg");
+		cmdline.push_back("--scene-ratio=1");
+		cmdline.push_back("--no-video-title-show");
+
+		const char** vlcArgs = new const char*[cmdline.size()];
+
+		for (int i = 0; i < cmdline.size(); i++)
+			vlcArgs[i] = cmdline[i].c_str();
+
+#if WIN32
+		_checkUpgradedVlcVersion();
+#endif
+
+		vlcInstance = libvlc_new(cmdline.size(), vlcArgs);
+		if (vlcInstance == nullptr)
+			return false;
+
+		vlcMedia = libvlc_media_new_path(vlcInstance, Utils::FileSystem::getPreferredPath(mPath).c_str());
+		if (vlcMedia == nullptr)
+		{
+			libvlc_release(vlcInstance);
+			return false;
+		}
+
+		libvlc_media_add_option(vlcMedia, ":no-audio");
+		libvlc_media_add_option(vlcMedia, ":start-time=1.5");
+
+		vlcMediaPlayer = libvlc_media_player_new_from_media(vlcMedia);
+		if (vlcMediaPlayer == nullptr)
+		{
+			libvlc_media_release(vlcMedia);
+			libvlc_release(vlcInstance);
+			return false;
+		}
+
+		int ms = 1500;
+
+		libvlc_media_player_set_rate(vlcMediaPlayer, 1);
+		libvlc_audio_set_mute(vlcMediaPlayer, 1);
+		libvlc_media_player_play(vlcMediaPlayer);
+		libvlc_media_player_set_time(vlcMediaPlayer, ms);
+
+		auto time = libvlc_media_player_get_time(vlcMediaPlayer);
+		int n = 100; // avoid infinite loop
+		while (time <= ms && n > 0) {
+			time = libvlc_media_player_get_time(vlcMediaPlayer);
+			n--;
+		}
+
+		int result = libvlc_video_take_snapshot(vlcMediaPlayer, 0, localFile.c_str(), 0, 0);
+
+		libvlc_media_player_stop(vlcMediaPlayer);
+		libvlc_media_player_release(vlcMediaPlayer);
+		libvlc_media_release(vlcMedia);
+		libvlc_release(vlcInstance);
+	}
+
+	if (Utils::FileSystem::exists(localFile))
 	{
 		std::shared_ptr<ResourceManager>& rm = ResourceManager::getInstance();
+		const ResourceData& data = rm->getFileData(localFile);
+		return initImageFromMemory((const unsigned char*)data.ptr.get(), data.length);
+	}
 
-		const ResourceData& data = rm->getFileData(mPath);
-		// is it an SVG?
-		if (mPath.substr(mPath.size() - 4, std::string::npos) == ".svg")
-		{
-			mScalable = true; // ??? interest ?
-			retval = initSVGFromMemory((const unsigned char*)data.ptr.get(), data.length);
-		}
-		else
-			retval = initImageFromMemory((const unsigned char*)data.ptr.get(), data.length);
+	return false;
+}
 
-		if (updateCache && retval)
-			ImageIO::updateImageCache(mPath, data.length, mBaseSize.x(), mBaseSize.y());
+bool TextureData::loadFromPdf(int pageIndex)
+{
+	if (PdfHandler == nullptr)
+		return false;
+	
+	bool retval = false;
+
+	Utils::StringListLock lock(mImageExtractorLock, mPath);
+	
+	int dpi = 48;
+
+	if (OPTIMIZEVRAM && !mMaxSize.empty())
+		dpi = (int)Math::clamp(mMaxSize.y() / 6, 32, 300);
+
+	auto files = PdfHandler->extractPdfImages(mPath, pageIndex, pageIndex, dpi);
+	if (files.size() > 0)
+	{
+		std::shared_ptr<ResourceManager>& rm = ResourceManager::getInstance();
+		const ResourceData& data = rm->getFileData(files[0]);
+		Utils::FileSystem::removeFile(files[0]);
+
+		initImageFromMemory((const unsigned char*)data.ptr.get(), data.length);
 	}
 
 	return retval;
+}
+
+bool TextureData::loadFromCbz()
+{
+	bool retval = false;
+
+	Utils::StringListLock lock(mImageExtractorLock, mPath);
+
+	std::vector<Utils::Zip::ZipInfo> files;
+
+	Utils::Zip::ZipFile zipFile;
+	if (zipFile.load(mPath))
+	{
+		for (auto file : zipFile.infolist())
+		{
+			auto ext = Utils::String::toLower(Utils::FileSystem::getExtension(file.filename));
+			if (ext != ".jpg")
+				continue;
+
+			if (Utils::String::startsWith(file.filename, "__"))
+				continue;
+
+			files.push_back(file);
+		}
+
+		std::sort(files.begin(), files.end(), [](const Utils::Zip::ZipInfo& a, const Utils::Zip::ZipInfo& b) { return Utils::String::toLower(a.filename) < Utils::String::toLower(b.filename); });
+	}
+
+	if (files.size() > 0 && files[0].file_size > 0)
+	{
+		size_t size = files[0].file_size;
+		unsigned char* buffer = new unsigned char[size];
+
+		Utils::Zip::zip_callback func = [](void *pOpaque, uint64_t ofs, const void *pBuf, size_t n)
+		{
+			unsigned char* pSource = (unsigned char*)pBuf;
+			unsigned char* pDest = (unsigned char*)pOpaque;
+
+			memcpy(pDest + ofs, pSource, n);
+
+			return n;
+		};
+
+		zipFile.readBuffered(files[0].filename, func, buffer);		
+		retval = initImageFromMemory(buffer, size);
+	}
+
+	return retval;
+}
+
+bool TextureData::load()
+{
+	// Need to load. See if there is a file
+	if (mPath.empty())
+		return false;
+
+	LOG(LogDebug) << "TextureData::load " << mPath;
+	mScalable = false;
+
+	std::string ext = Utils::String::toLower(Utils::FileSystem::getExtension(mPath));
+
+	if (ext == ".cbz")
+		return loadFromCbz();
+
+	if (ext == ".pdf")
+		return PdfHandler != nullptr ? loadFromPdf() : false;
+
+	if (Utils::FileSystem::isVideo(mPath))
+		return loadFromVideo();
+
+	std::string path = mPath;
+	int subImageIndex = -1;
+
+	if (ext.find(',') != std::string::npos)
+	{
+		auto idx = path.rfind(',');
+		subImageIndex = Utils::String::toInteger(mPath.substr(idx + 1));
+		path = mPath.substr(0, idx);
+	}
+
+	const ResourceData& data = ResourceManager::getInstance()->getFileData(path);
+	if (data.length == 0)
+		return false;
+
+	// is it an SVG?
+	if (ext == ".svg")
+	{
+		mScalable = true;
+		return initSVGFromMemory((const unsigned char*)data.ptr.get(), data.length);
+	}
+
+	return initImageFromMemory((const unsigned char*)data.ptr.get(), data.length, subImageIndex);
 }
 
 bool TextureData::isLoaded()
@@ -298,29 +564,41 @@ bool TextureData::uploadAndBind()
 {
 	// See if it's already been uploaded
 	std::unique_lock<std::mutex> lock(mMutex);
+
 	if (mTextureID != 0)
-	{
 		Renderer::bindTexture(mTextureID);
-	}
 	else
 	{
-		// Load it if necessary
-		if (!mDataRGBA)
-		{
-			return false;
-		}
 		// Make sure we're ready to upload
-		if ((mWidth == 0) || (mHeight == 0) || (mDataRGBA == nullptr))
-			return false;
-
-		mTextureID = Renderer::createTexture(Renderer::Texture::RGBA, mLinear, mTile, mWidth, mHeight, mDataRGBA);
-		if (mTextureID)
+		if (mSize.empty() || mDataRGBA == nullptr)
 		{
-			if (mDataRGBA != nullptr && !mIsExternalDataRGBA)
-				delete[] mDataRGBA;
-
-			mDataRGBA = nullptr;
+			Renderer::bindTexture(mTextureID);
+			return false;
 		}
+
+#if defined(USE_OPENGLES_30)
+		// Mipmaps reduce 4K artwork minification cost and aliasing, but add about 33%
+		// VRAM. Restrict them to stable, path-backed linear artwork that will not be
+		// updated every frame (video/external pixels, fonts, and render targets never enter here).
+		const bool useMipmaps = mReloadable && !mIsExternalDataRGBA && mLinear && !mTile &&
+			!Utils::FileSystem::isVideo(mPath) && (mSize.x() >= 256 || mSize.y() >= 256);
+		mTextureID = useMipmaps
+			? Renderer::createMipmappedTexture(Renderer::Texture::RGBA, mLinear, mTile, mSize.x(), mSize.y(), mDataRGBA)
+			: Renderer::createTexture(Renderer::Texture::RGBA, mLinear, mTile, mSize.x(), mSize.y(), mDataRGBA);
+#else
+		// Legacy renderers retain their original single-level texture path.
+		mTextureID = Renderer::createTexture(Renderer::Texture::RGBA, mLinear, mTile, mSize.x(), mSize.y(), mDataRGBA);
+#endif
+		if (mTextureID == 0)
+			return false;
+#if defined(USE_OPENGLES_30)
+		mMipmapped = useMipmaps;
+#endif
+
+		if (mDataRGBA != nullptr && !mIsExternalDataRGBA)
+			std::free(mDataRGBA);
+
+		mDataRGBA = nullptr;
 	}
 
 	return true;
@@ -333,6 +611,9 @@ void TextureData::releaseVRAM()
 	{
 		Renderer::destroyTexture(mTextureID);
 		mTextureID = 0;
+#if defined(USE_OPENGLES_30)
+		mMipmapped = false;
+#endif
 	}
 }
 
@@ -341,67 +622,100 @@ void TextureData::releaseRAM()
 	std::unique_lock<std::mutex> lock(mMutex);
 
 	if (mDataRGBA != nullptr && !mIsExternalDataRGBA)
-		delete[] mDataRGBA;
+		std::free(mDataRGBA);
 
 	mDataRGBA = 0;
 }
 
-size_t TextureData::width()
+void TextureData::setMaxSize(const MaxSizeInfo& maxSize)
 {
-	if (mWidth == 0)
-		load();
-	return mWidth;
-}
+	// Always record the display size: SVG needs it to pick its raster size.
+	// Bitmap usage of mMaxSize stays gated by OptimizeVRAM (initImageFromMemory, loadFromPdf, rasterizeAt).
+	//if (!OPTIMIZEVRAM)
+	//	return;
 
-size_t TextureData::height()
-{
-	if (mHeight == 0)
-		load();
-	return mHeight;
-}
-
-float TextureData::sourceWidth()
-{
-	if (mSourceWidth == 0)
-		load();
-	return mSourceWidth;
-}
-
-float TextureData::sourceHeight()
-{
-	if (mSourceHeight == 0)
-		load();
-	return mSourceHeight;
-}
-
-void TextureData::setTemporarySize(float width, float height)
-{
-	mWidth = width;
-	mHeight = height;
-	mSourceWidth = width;
-	mSourceHeight = height;
-}
-
-void TextureData::setSourceSize(float width, float height)
-{
-	if (mScalable)
+	if (mPhysicalSize.empty())
+		mMaxSize = maxSize;
+	else
 	{
-		//if ((mSourceWidth != width) || (mSourceHeight != height))
-		if (mSourceHeight < height) // FCATMP
-		{
-			mSourceWidth = width;
-			mSourceHeight = height;
+		auto imageSize = Vector2i((int)Math::round(mPhysicalSize.x()), Math::round(mPhysicalSize.y()));
 
-			releaseVRAM();
-			releaseRAM();
-		}
+		Vector2i value = ImageIO::adjustPictureSize(imageSize, Vector2i(mMaxSize.x(), mMaxSize.y()), mMaxSize.externalZoom());
+		Vector2i newVal = ImageIO::adjustPictureSize(imageSize, Vector2i(maxSize.x(), maxSize.y()), mMaxSize.externalZoom());
+
+		if (newVal.x() > value.x() || newVal.y() > value.y())
+			mMaxSize = maxSize;
 	}
 }
 
-size_t TextureData::getVRAMUsage()
+bool TextureData::isMaxSizeValid()
 {
-	if ((mTextureID != 0) || (mDataRGBA != nullptr))
-		return mWidth * mHeight * 4;
-	else
-		return 0;
+	if (!OPTIMIZEVRAM)
+		return true;
+
+	if (mSize.empty() || mPhysicalSize.empty())
+		return true;
+
+	if (mMaxSize.empty())
+		return true;
+
+	if ((int) Math::round(mPhysicalSize.x()) == mSize.x() && (int)Math::round(mPhysicalSize.y()) == mSize.y())
+		return true;
+
+	if ((int)mMaxSize.x() <= mSize.x() || (int)mMaxSize.y() <= mSize.y())
+		return true;
+
+	if (mPhysicalSize.x() <= mSize.x() || mPhysicalSize.y() <= mSize.y())
+		return true;
+
+	return false;
+}
+
+bool TextureData::rasterizeAt(float width, float height)
+{
+	if (mSize.empty())
+		return false;
+
+	int h = (int)Math::round(height);
+	int w = (int)Math::round(width);
+
+	if (mScalable)
+	{
+		if ((int)Math::round(mScalableMinimumSize.y()) < h && (int)Math::round(mScalableMinimumSize.x()) != w)
+		{
+			LOG(LogDebug) << "Requested SVG image size too small. Reloading image from (" << mScalableMinimumSize.x() << ", " << mScalableMinimumSize.y() << ") to (" << width << ", " << height << ")";
+
+			mScalableMinimumSize.x() = width;
+			mScalableMinimumSize.y() = height;
+
+			if (!isLoaded())
+				return true;
+
+			releaseVRAM();
+			releaseRAM();
+			load();
+
+			return isLoaded();
+		}
+	}
+	else if (!mMaxSize.empty() && h < Renderer::getScreenHeight() && w < Renderer::getScreenWidth() && OPTIMIZEVRAM)
+	{
+		if (mSize.y() < h && mSize.x() < w && (int)Math::round(mPhysicalSize.y()) >= h && (int)Math::round(mPhysicalSize.x()) > w)
+		{
+			LOG(LogDebug) << "Requested PNG/JPG image size too small. Reloading image from (" << mSize.x() << ", " << mSize.y() << ") to (" << width << ", " << height << ")";
+
+			mMaxSize = MaxSizeInfo(w, h, mMaxSize.externalZoom());
+
+			if (!isLoaded())
+				return true;
+
+			releaseVRAM();
+			releaseRAM();
+			load();
+
+			return isLoaded();
+		}
+	}
+
+	return false;
 }

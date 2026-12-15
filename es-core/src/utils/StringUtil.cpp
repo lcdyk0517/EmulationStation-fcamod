@@ -1,21 +1,23 @@
-#include <string>
 #include "utils/StringUtil.h"
 
 #include <algorithm>
 #include <stdarg.h>
-#include <stdint.h>
 #include <cstring>
-#include "utils/han.h"
 
 #if defined(_WIN32)
 #include <Windows.h>
+#include <ctype.h>
+#else
+#include <unistd.h>
 #endif
+
+#include "han.h"
 
 namespace Utils
 {
 	namespace String
 	{
-		static wchar_t unicode_lowers[] = 
+		static wchar_t unicode_lowers[] =
 		{
 			(wchar_t)0x0061, (wchar_t)0x0062, (wchar_t)0x0063, (wchar_t)0x0064, (wchar_t)0x0065, (wchar_t)0x0066, (wchar_t)0x0067, (wchar_t)0x0068, (wchar_t)0x0069,
 			(wchar_t)0x006A, (wchar_t)0x006B, (wchar_t)0x006C, (wchar_t)0x006D, (wchar_t)0x006E, (wchar_t)0x006F, (wchar_t)0x0070, (wchar_t)0x0071, (wchar_t)0x0072,
@@ -90,9 +92,9 @@ namespace Utils
 			(wchar_t)0x24E0, (wchar_t)0x24E1, (wchar_t)0x24E2, (wchar_t)0x24E3, (wchar_t)0x24E4, (wchar_t)0x24E5, (wchar_t)0x24E6, (wchar_t)0x24E7, (wchar_t)0x24E8,
 			(wchar_t)0x24E9, (wchar_t)0xFF41, (wchar_t)0xFF42, (wchar_t)0xFF43, (wchar_t)0xFF44, (wchar_t)0xFF45, (wchar_t)0xFF46, (wchar_t)0xFF47, (wchar_t)0xFF48,
 			(wchar_t)0xFF49, (wchar_t)0xFF4A, (wchar_t)0xFF4B, (wchar_t)0xFF4C, (wchar_t)0xFF4D, (wchar_t)0xFF4E, (wchar_t)0xFF4F, (wchar_t)0xFF50, (wchar_t)0xFF51,
-			(wchar_t)0xFF52, (wchar_t)0xFF53, (wchar_t)0xFF54, (wchar_t)0xFF55, (wchar_t)0xFF56, (wchar_t)0xFF57, (wchar_t)0xFF58, (wchar_t)0xFF59, (wchar_t)0xFF5A};
+			(wchar_t)0xFF52, (wchar_t)0xFF53, (wchar_t)0xFF54, (wchar_t)0xFF55, (wchar_t)0xFF56, (wchar_t)0xFF57, (wchar_t)0xFF58, (wchar_t)0xFF59, (wchar_t)0xFF5A };
 
-		static const wchar_t unicode_uppers[] = 
+		static const wchar_t unicode_uppers[] =
 		{
 			(wchar_t)0x0041, (wchar_t)0x0042, (wchar_t)0x0043, (wchar_t)0x0044, (wchar_t)0x0045, (wchar_t)0x0046, (wchar_t)0x0047, (wchar_t)0x0048, (wchar_t)0x0049,
 			(wchar_t)0x004A, (wchar_t)0x004B, (wchar_t)0x004C, (wchar_t)0x004D, (wchar_t)0x004E, (wchar_t)0x004F, (wchar_t)0x0050, (wchar_t)0x0051, (wchar_t)0x0052,
@@ -167,7 +169,7 @@ namespace Utils
 			(wchar_t)0x24C6, (wchar_t)0x24C7, (wchar_t)0x24C8, (wchar_t)0x24C9, (wchar_t)0x24CA, (wchar_t)0x24CB, (wchar_t)0x24CC, (wchar_t)0x24CD, (wchar_t)0x24CE,
 			(wchar_t)0x24CF, (wchar_t)0xFF21, (wchar_t)0xFF22, (wchar_t)0xFF23, (wchar_t)0xFF24, (wchar_t)0xFF25, (wchar_t)0xFF26, (wchar_t)0xFF27, (wchar_t)0xFF28,
 			(wchar_t)0xFF29, (wchar_t)0xFF2A, (wchar_t)0xFF2B, (wchar_t)0xFF2C, (wchar_t)0xFF2D, (wchar_t)0xFF2E, (wchar_t)0xFF2F, (wchar_t)0xFF30, (wchar_t)0xFF31,
-			(wchar_t)0xFF32, (wchar_t)0xFF33, (wchar_t)0xFF34, (wchar_t)0xFF35, (wchar_t)0xFF36, (wchar_t)0xFF37, (wchar_t)0xFF38, (wchar_t)0xFF39, (wchar_t)0xFF3A};
+			(wchar_t)0xFF32, (wchar_t)0xFF33, (wchar_t)0xFF34, (wchar_t)0xFF35, (wchar_t)0xFF36, (wchar_t)0xFF37, (wchar_t)0xFF38, (wchar_t)0xFF39, (wchar_t)0xFF3A };
 
 		static int compareWchar(const void* a, const void* b)
 		{
@@ -199,38 +201,37 @@ namespace Utils
 
 		unsigned int chars2Unicode(const std::string& _string, size_t& _cursor)
 		{
-			const char&  c      = _string[_cursor];
+			unsigned const char checkCharType = _string[_cursor];
 			unsigned int result = '?';
 
-			if((c & 0x80) == 0) // 0xxxxxxx, one byte character
-			{
+			// 0xxxxxxx, one byte character.
+			if (checkCharType <= 0x7F) {
 				// 0xxxxxxx
-				result = ((_string[_cursor++]       )      );
+				result = (_string[_cursor++]);
 			}
-			else if((c & 0xE0) == 0xC0) // 110xxxxx, two byte character
-			{
-				// 110xxxxx 10xxxxxx
-				result = ((_string[_cursor++] & 0x1F) <<  6) |
-						 ((_string[_cursor++] & 0x3F)      );
-			}
-			else if((c & 0xF0) == 0xE0) // 1110xxxx, three byte character
-			{
-				// 1110xxxx 10xxxxxx 10xxxxxx
-				result = ((_string[_cursor++] & 0x0F) << 12) |
-						 ((_string[_cursor++] & 0x3F) <<  6) |
-						 ((_string[_cursor++] & 0x3F)      );
-			}
-			else if((c & 0xF8) == 0xF0) // 11110xxx, four byte character
-			{
+			// 11110xxx, four byte character.
+			else if (checkCharType >= 0xF0 && _cursor < _string.length() - 2) {
 				// 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
-				result = ((_string[_cursor++] & 0x07) << 18) |
-						 ((_string[_cursor++] & 0x3F) << 12) |
-						 ((_string[_cursor++] & 0x3F) <<  6) |
-						 ((_string[_cursor++] & 0x3F)      );
+				result = (_string[_cursor++] & 0x07) << 18;
+				result |= (_string[_cursor++] & 0x3F) << 12;
+				result |= (_string[_cursor++] & 0x3F) << 6;
+				result |= _string[_cursor++] & 0x3F;
 			}
-			else
-			{
-				// error, invalid unicode
+			// 1110xxxx, three byte character.
+			else if (checkCharType >= 0xE0 && _cursor < _string.length() - 1) {
+				// 1110xxxx 10xxxxxx 10xxxxxx
+				result = (_string[_cursor++] & 0x0F) << 12;
+				result |= (_string[_cursor++] & 0x3F) << 6;
+				result |= _string[_cursor++] & 0x3F;
+			}
+			// 110xxxxx, two byte character.
+			else if (checkCharType >= 0xC0 && _cursor < _string.length()) {
+				// 110xxxxx 10xxxxxx
+				result = (_string[_cursor++] & 0x1F) << 6;
+				result |= _string[_cursor++] & 0x3F;
+			}
+			else {
+				// Error, invalid character.
 				++_cursor;
 			}
 
@@ -324,28 +325,30 @@ namespace Utils
 			return result;
 
 		} // moveCursor
-
-		static std::string changeUnicodeCasing(const std::string& _string, bool toUpper)
+		
+		std::string toLower(const std::string& _string) 
 		{
 			std::string text = _string;
 
 			size_t i = 0;
 			while (i < text.length())
 			{
-				if ((text[i] & 0x80) == 0)
+				char c = text[i];
+				if ((c & 0x80) == 0)
 				{
-					text[i] = toUpper ? toupper(text[i]) : tolower(text[i]);
+					if (c >= 'A' && c <= 'Z')
+						text[i] = c + 0x20;
+
 					i++;
 					continue;
 				}
 
 				int pos = i;
 				wchar_t character = (wchar_t)chars2Unicode(text, i);
-				wchar_t unicode = toUpper ? toupperUnicode(character) : tolowerUnicode(character);				
+				wchar_t unicode = tolowerUnicode(character);
 				if (unicode != character)
-				{					
+				{
 					int charSize = i - pos;
-
 					if (charSize == 2)
 					{
 						text[pos] = (char)(((unicode >> 6) & 0xFF) | 0xC0);
@@ -364,45 +367,88 @@ namespace Utils
 			return text;
 		}
 
-		std::string toLower(const std::string& _string) { return changeUnicodeCasing(_string, false); }
-		std::string toUpper(const std::string& _string) { return changeUnicodeCasing(_string, true); }
+		std::string toUpper(const std::string& _string) 
+		{
+			std::string text = _string;
+
+			size_t i = 0;
+			while (i < text.length())
+			{
+				char c = text[i];
+				if ((c & 0x80) == 0)
+				{
+					if (c >= 'a' && c <= 'z')
+						text[i] = c - 0x20;
+
+					i++;
+					continue;
+				}
+
+				int pos = i;
+				wchar_t character = (wchar_t)chars2Unicode(text, i);
+				wchar_t unicode = toupperUnicode(character);
+				if (unicode != character)
+				{
+					int charSize = i - pos;
+					if (charSize == 2)
+					{
+						text[pos] = (char)(((unicode >> 6) & 0xFF) | 0xC0);
+						text[pos + 1] = (char)((unicode & 0x3F) | 0x80);
+					}
+					else if (charSize == 3)
+					{
+						text[pos] += (char)(((unicode >> 12) & 0xFF) | 0xE0);
+						text[pos + 1] += (char)(((unicode >> 6) & 0x3F) | 0x80);
+						text[pos + 2] += (char)((unicode & 0x3F) | 0x80);
+					}
+				}
+			}
+
+			return text;
+		}
 
 		std::string trim(const std::string& _string)
 		{
-			const size_t strBegin = _string.find_first_not_of(" \t");
-			const size_t strEnd   = _string.find_last_not_of(" \t");
-
+			const size_t strBegin = _string.find_first_not_of(" \t\r\n");
 			if(strBegin == std::string::npos)
 				return "";
+
+			const size_t strEnd = _string.find_last_not_of(" \t\r\n");		
+
+			const size_t len = strEnd - strBegin + 1;
+			if (strBegin == 0 && len == _string.length())
+				return _string;
 
 			return _string.substr(strBegin, strEnd - strBegin + 1);
 
 		} // trim
-		
+
 		std::string replace(const std::string& _string, const std::string& _replace, const std::string& _with)
 		{
+			if (_replace.empty())
+				return _string;
+
 			std::string string = _string;
-			size_t      pos;
-
-			while((pos = string.find(_replace)) != std::string::npos)
-				string = string.replace(pos, _replace.length(), _with.c_str(), _with.length());
-
+			
+			size_t pos = 0;
+			while ((pos = string.find(_replace, pos)) != std::string::npos) {
+				string = string.replace(pos, _replace.length(), _with.c_str());
+				pos += _with.length();
+			}
+			
 			return string;
 
 		} // replace
 
 		bool startsWith(const std::string& _string, const std::string& _start)
 		{
-			return (_string.find(_start) == 0);
-
+			return (strncmp(_string.c_str(), _start.c_str(), _start.size()) == 0);
 		} // startsWith
 
 		bool endsWith(const std::string& _string, const std::string& _end)
 		{
 			if (_end.size() > _string.size()) return false;
-			return std::equal(_end.rbegin(), _end.rend(), _string.rbegin());
-			//return (_string.find(_end, 0, ) == (_string.size() - _end.size()));
-
+			return (_string.rfind(_end) == (_string.size() - _end.size()));
 		} // endsWith
 
 		std::string removeParenthesis(const std::string& _string)
@@ -433,6 +479,189 @@ namespace Utils
 			return trim(string);
 
 		} // removeParenthesis
+
+		std::string vectorToCommaString(stringVector _vector)
+		{
+			std::string string;
+
+			std::sort(_vector.begin(), _vector.end());
+
+			for(stringVector::const_iterator it = _vector.cbegin(); it != _vector.cend(); ++it)
+				string += (string.length() ? "," : "") + (*it);
+
+			return string;
+
+		} // vectorToCommaString
+
+		stringVector commaStringToVector(const std::string& _string)
+		{
+			return Utils::String::split(_string, ',', false);
+		}
+
+		std::string format(const char* _format, ...)
+		{
+			va_list	args;
+			va_list copy;
+
+			va_start(args, _format);
+
+			va_copy(copy, args);
+			const int length = vsnprintf(nullptr, 0, _format, copy);
+			va_end(copy);
+
+			char* buffer = new char[length + 1];
+			va_copy(copy, args);
+			vsnprintf(buffer, length + 1, _format, copy);
+			va_end(copy);
+
+			va_end(args);
+
+			std::string out(buffer);
+			delete[] buffer;
+
+			return out;
+
+		} // format
+
+		// Simple XOR scrambling of a string, with an accompanying key
+		std::string scramble(const std::string& _input, const std::string& key)
+		{
+			std::string buffer = _input;
+
+			for (size_t i = 0; i < _input.size(); ++i) 
+			{               
+				buffer[i] = _input[i] ^ key[i];
+			}
+
+			return buffer;
+
+		} // scramble
+
+		std::vector<std::string> split(const std::string& s, char seperator, bool removeEmptyEntries)
+		{			
+			std::vector<std::string> output;
+
+			if (s.empty())
+				return output;
+			
+			const char* src = s.c_str();
+
+			while (true) 
+			{
+				const char* d = strchr(src, seperator);
+				size_t len = (d) ? d - src : strlen(src);
+
+				if (len || !removeEmptyEntries)
+					output.push_back(std::string(src, len)); // capture token
+
+				if (d) src += len + 1; else break;
+			}
+
+			return output;
+		}
+
+		std::vector<std::string> splitAny(const std::string& s, const std::string& seperator, bool removeEmptyEntries)
+		{
+			std::vector<std::string> output;
+
+			unsigned prev_pos = 0;
+			auto pos = s.find_first_of(seperator);
+			while (pos != std::string::npos)
+			{
+				std::string token = s.substr(prev_pos, pos - prev_pos);
+				if (!removeEmptyEntries || !token.empty())
+					output.push_back(token);
+
+				pos++;
+				prev_pos = pos;
+				pos = s.find_first_of(seperator, pos);
+			}
+
+			if (prev_pos < s.length())
+			{
+				std::string token = s.substr(prev_pos);
+				if (!removeEmptyEntries || !token.empty())
+					output.push_back(token); // Last word
+			}
+
+			return output;
+		}
+
+		std::string join(const std::vector<std::string>& items, std::string separator)
+		{
+			std::string data;
+
+			for (auto line : items)
+			{
+				if (!data.empty())
+					data += separator;
+
+				data += line;
+			}
+
+			return data;
+		}
+
+		std::string extractString(const std::string& _string, const std::string& startDelimiter, const std::string& endDelimiter, bool keepDelimiter)
+		{
+			auto ret = extractStrings(_string, startDelimiter, endDelimiter, keepDelimiter);
+			if (ret.size() > 0)
+				return ret[0];
+
+			return "";
+		}
+
+		std::vector<std::string> extractStrings(const std::string& _string, const std::string& startDelimiter, const std::string& endDelimiter, bool keepDelimiter)
+		{
+			std::vector<std::string> ret;
+
+			if (!startDelimiter.empty() && !endDelimiter.empty())
+			{
+				size_t pos = 0;
+				while (pos != std::string::npos)
+				{
+					pos = _string.find(startDelimiter, pos);
+					if (pos == std::string::npos)
+						break;
+
+					auto end = _string.find(endDelimiter, pos + startDelimiter.size());
+					if (end == std::string::npos)
+						break;
+
+					std::string value = keepDelimiter ? _string.substr(pos, end - pos + endDelimiter.length()) : _string.substr(pos + startDelimiter.size(), end - (pos + startDelimiter.size()));
+					if (!value.empty())
+						ret.push_back(value);
+
+					pos = end + endDelimiter.size();
+				}
+			}
+
+			return ret;
+		}
+
+		bool startsWithIgnoreCase(const std::string& name1, const std::string& name2)
+		{
+			auto makeUp = [](unsigned int c)
+			{
+				if ((c & 0x80) == 0) return toupper(c);
+				return (int)toupperUnicode(c);
+			};
+
+			size_t p1 = 0;
+			size_t p2 = 0;
+
+			while (true)
+			{
+				int u1 = makeUp(chars2Unicode(name1, p1));
+				int u2 = makeUp(chars2Unicode(name2, p2));
+
+				if (u1 != 0 && u2 == 0)
+					return true;
+				
+				if (u1 != u2)
+					return false;
+			}
+		}
 
 		int compareIgnoreCase(const std::string& name1, const std::string& name2)
 		{
@@ -483,155 +712,314 @@ namespace Utils
 			}
 		}
 
-		stringVector commaStringToVector(const std::string& _string)
+		bool containsIgnoreCase(const std::string & _string, const std::string & _what)
 		{
-			stringVector vector;
-			size_t       start = 0;
-			size_t       comma = _string.find(",");
+			auto it = std::search(
+				_string.begin(), _string.end(),
+				_what.begin(), _what.end(),
+				[](char ch1, char ch2) { return toupper(ch1) == toupper(ch2); }
+			);
 
-			while(comma != std::string::npos)
-			{
-				vector.push_back(_string.substr(start, comma - start));
-				start = comma + 1;
-				comma = _string.find(",", start);
+			return (it != _string.end());
+		}
+		
+		bool containsIgnoreCasePinyin(const std::string & _string, const std::string & _what)
+		{
+			std::vector<const char*> vpinyin;
+			size_t len = _string.size();
+			size_t idx = 0;
+			bool ret = false;
+
+			vpinyin.reserve(len);
+			while(idx < len) {
+				int code = chars2Unicode(_string, idx);
+				if (code < 0x80) {
+					vpinyin.push_back( s_tblpinyin[_string[idx-1]] );
+				} else {
+					ret = true;
+					auto it = s_mapPinyin.find(code);
+					if (it != s_mapPinyin.end()) {
+						vpinyin.push_back(it->second);
+					} else {
+						vpinyin.push_back(NULL);
+					}
+				}
 			}
+			if (!ret) return false; // all chars < 0x80
 
-			vector.push_back(_string.substr(start));
-			std::sort(vector.begin(), vector.end());
-
-			return vector;
-
-		} // commaStringToVector
-
-		std::string vectorToCommaString(stringVector _vector)
-		{
-			std::string string;
-
-			std::sort(_vector.begin(), _vector.end());
-
-			for(stringVector::const_iterator it = _vector.cbegin(); it != _vector.cend(); ++it)
-				string += (string.length() ? "," : "") + (*it);
-
-			return string;
-
-		} // vectorToCommaString
-
-		std::string format(const char* _format, ...)
-		{
-			va_list	args;
-			va_list copy;
-
-			va_start(args, _format);
-
-			va_copy(copy, args);
-			const int length = vsnprintf(nullptr, 0, _format, copy);
-			va_end(copy);
-
-			char* buffer = new char[length + 1];
-			va_copy(copy, args);
-			vsnprintf(buffer, length + 1, _format, copy);
-			va_end(copy);
-
-			va_end(args);
-
-			std::string out(buffer);
-			delete buffer;
-
-			return out;
-
-		} // format
-
-		// Simple XOR scrambling of a string, with an accompanying key
-		std::string scramble(const std::string& _input, const std::string& key)
-		{
-			std::string buffer = _input;
-
-			for (size_t i = 0; i < _input.size(); ++i) 
-			{               
-				buffer[i] = _input[i] ^ key[i];
-			}
-
-			return buffer;
-
-		} // scramble	
-
-		std::vector<std::string> split(const std::string& s, char seperator)
-		{
-			std::vector<std::string> output;
-
-			std::string::size_type prev_pos = 0, pos = 0;
-			while ((pos = s.find(seperator, pos)) != std::string::npos)
-			{
-				std::string substring(s.substr(prev_pos, pos - prev_pos));
-
-				output.push_back(substring);
-
-				prev_pos = ++pos;
-			}
-
-			output.push_back(s.substr(prev_pos, pos - prev_pos)); // Last word
-
-			return output;
+			auto it = std::search(
+				vpinyin.begin(), vpinyin.end(),
+				_what.begin(), _what.end(),
+				[](const char *ptr, char ch2) {
+				    if (!ptr) return false;
+					for(;;) {
+						char ch1 = *ptr++;
+						if (!ch1) return false;
+						if (toupper(ch1) == toupper(ch2)) return true;
+					}
+				}
+			);
+			return (it != vpinyin.end());
 		}
 
+		std::string proper(const std::string& _string)
+		{
+			if (_string.length() <= 1)
+				return Utils::String::toUpper(_string);
 
+			return Utils::String::toUpper(_string.substr(0, 1)) + Utils::String::toLower(_string.substr(1));
+		}
 
+		std::string removeHtmlTags(const std::string& html)
+		{
+			if (html.empty())
+				return html;
+			
+			std::string text = html;
+
+			size_t start = 0, ss = 0;
+			while ((start = text.find("<", (ss = start))) != std::string::npos)
+			{
+				int end = text.find(">", start);
+				if (end != std::string::npos && end >= start)
+					text = text.erase(start, end - start + 1);
+				else
+				{
+					start++;
+					if (start >= text.size())
+						break;
+				}
+			}
+			
+			return trim(text);
+		}
+
+		unsigned int fromHexString(const std::string& string)
+		{
+			if (string.empty())
+				return 0;
+
+			unsigned int value = 0;
+
+			int dec = 0;
+			for (int i = string.length() - 1; i >= 0; i--)
+			{
+				char c = string[i];
+				if (c == ' ')
+					continue;
+
+				if (c == 'x' || c == 'X')
+					return value;
+
+				if (c >= '0' && c <= '9')
+					value += (c - '0') << dec;
+				else if (c >= 'A' && c <= 'F')
+					value += (c - 'A' + 10) << dec;
+				else if (c >= 'a' && c <= 'f')
+					value += (c - 'a' + 10) << dec;
+				else
+					return 0;
+
+				dec += 4;
+			}
+
+			return value;
+		}
+
+		int	toInteger(const std::string& string)
+		{
+			if (string.empty())
+				return 0;
+
+			const char* str = string.c_str();
+			while (*str == ' ')
+				str++;
+
+			bool neg = false;
+			if (*str == '-')
+			{
+				neg = true;
+				++str;
+			}
+			else if (*str == '+')
+				++str;
+
+			int64_t value = 0;
+			for (; *str && *str != '.' && *str != ' ' && *str != '\r' && *str != '\n'; str++)
+			{
+				if (*str < '0' || *str > '9')
+					return 0;
+
+				value *= 10;
+				value += *str - '0';
+			}
+
+			return neg ? -value : value;
+		}
+
+		bool toBoolean(const std::string& string)
+		{
+			// only look at first char
+			char first = string[0];
+
+			// 1*, t* (true), T* (True), y* (yes), Y* (YES)
+			return (first == '1' || first == 't' || first == 'T' || first == 'y' || first == 'Y');
+		}
+
+		float toFloat(const std::string& string)
+		{
+			if (string.empty())
+				return 0.0f;
+
+			const char* str = string.c_str();
+			while (*str == ' ')
+				str++;
+
+			bool neg = false;
+			if (*str == '-') 
+			{
+				neg = true;
+				++str;
+			}
+			else if (*str == '+')
+				++str;
+			
+			int64_t value = 0;
+			for (; *str && *str != '.' && *str != ' '; str++)
+			{
+				if (*str < '0' || *str > '9')
+					return 0;
+
+				value *= 10;
+				value += *str - '0';
+			}
+
+			if (*str == '.')
+			{
+				str++;
+
+				int64_t decimal = 0, weight = 1;
+
+				for (; *str && *str != ' '; str++)
+				{
+					if (*str < '0' || *str > '9')
+						return 0;
+
+					decimal *= 10;
+					decimal += *str - '0';
+					weight *= 10;
+				}
+
+				float ret = value + (decimal / (float)weight);
+				return neg ? -ret : ret;
+			}
+
+			return neg ? -value : value;
+		}
+
+		double toDouble(const std::string& string)
+		{
+			if (string.empty())
+				return 0.0f;
+
+			const char* str = string.c_str();
+			while (*str == ' ')
+				str++;
+
+			bool neg = false;
+			if (*str == '-')
+			{
+				neg = true;
+				++str;
+			}
+			else if (*str == '+')
+				++str;
+
+			int64_t value = 0;
+			for (; *str && *str != '.' && *str != ' '; str++)
+			{
+				if (*str < '0' || *str > '9')
+					return 0;
+
+				value *= 10;
+				value += *str - '0';
+			}
+
+			if (*str == '.')
+			{
+				str++;
+
+				int64_t decimal = 0, weight = 1;
+
+				for (; *str && *str != ' '; str++)
+				{
+					if (*str < '0' || *str > '9')
+						return 0;
+
+					decimal *= 10;
+					decimal += *str - '0';
+					weight *= 10;
+				}
+
+				double ret = value + (decimal / (double)weight);
+				return neg ? -ret : ret;
+			}
+
+			return neg ? -value : value;
+		}
+
+		std::string decodeXmlString(const std::string& string)
+		{
+			std::string ret = string;
+
+			ret = replace(ret, "&amp;", "&");
+			ret = replace(ret, "&apos;", "'");
+			ret = replace(ret, "&lt;", "<");
+			ret = replace(ret, "&gt;", ">");
+			ret = replace(ret, "&quot;", "\"");
+			ret = replace(ret, "&nbsp;", " ");
+			ret = replace(ret, "&#39;", "'");
+
+			return ret;
+		}
+
+		std::string toHexString(unsigned int color)
+		{
+			char hex[10];
+			hex[0] = 0;
+			auto len = snprintf(hex, sizeof(hex) - 1, "%08X", color);
+			hex[len] = 0;
+			return hex;
+		}
+
+		std::string padLeft(const std::string& data, const size_t& totalWidth, const char& padding)
+		{
+			if (data.length() >= totalWidth)
+				return data;
+
+			std::string ret = data;
+			ret.insert(0, totalWidth - ret.length(), padding);
+			return ret;
+		}
+
+		int occurs(const std::string& str, char target)
+		{
+			int count = 0;
+			
+			for (char ch : str)
+				if (ch == target)
+					count++;
+
+			return count;
+		}
+
+		bool isPrintableChar(char c)
+		{			
 #if defined(_WIN32)
-		const std::string convertFromWideString(const std::wstring wstring)
-		{
-			int numBytes = WideCharToMultiByte(CP_UTF8, 0, wstring.c_str(), (int)wstring.length(), nullptr, 0, nullptr, nullptr);
-
-			std::string string;
-			string.resize(numBytes);
-			WideCharToMultiByte(CP_UTF8, 0, wstring.c_str(), (int)wstring.length(), (char*)string.c_str(), numBytes, nullptr, nullptr);
-
-			return string;
-		}
-
-		const std::wstring convertToWideString(const std::string string)
-		{
-			int numBytes = MultiByteToWideChar(CP_UTF8, 0, string.c_str(), (int)string.length(), nullptr, 0);
-
-			std::wstring wstring;
-			wstring.resize(numBytes);
-			MultiByteToWideChar(CP_UTF8, 0, string.c_str(), (int)string.length(), (WCHAR*)wstring.c_str(), numBytes);
-
-			return wstring;
-		}
+			return isprint(c);
+#else
+			return std::isprint(c);
 #endif
-
-		std::vector<std::string> splitAny(const std::string& s, const std::string& seperator)
-		{
-			std::vector<std::string> output;
-
-			char* str = new char[s.length() + 1];
-			std::strcpy(str, s.c_str());
-
-			char* pch = strtok(str, seperator.c_str());
-			while (pch != NULL)
-			{
-				output.push_back(pch);
-				pch = strtok(NULL, seperator.c_str());
-			}
-
-			delete str;
-
-			return output;
-		}
-
-		std::string join(const std::vector<std::string>& items, std::string separator)
-		{
-			std::string data;
-
-			for (auto line : items)
-			{
-				if (!data.empty())
-					data += separator;
-
-				data += line;
-			}
-
-			return data;
 		}
 
 		bool isKorean(const unsigned int uni)
@@ -739,29 +1127,29 @@ namespace Utils
 			splitHangulSyllable(lastChar, &chosung, &joongsung, &jongsung);
 
 			auto eraseAndInsert = [&](const std::string& toInsert, bool moveCursorLeft = true)
-				{
-					size_t cursor = prevCursor(componentText, componentCursor);
-					componentText.erase(componentText.begin() + cursor, componentText.begin() + componentCursor);
-					componentText.insert(cursor, toInsert);
-					if (moveCursorLeft)
-						componentCursor -= 3;
-				};
+			{
+				size_t cursor = prevCursor(componentText, componentCursor);
+				componentText.erase(componentText.begin() + cursor, componentText.begin() + componentCursor);
+				componentText.insert(cursor, toInsert);
+				if (moveCursorLeft)
+					componentCursor -= 3;
+			};
 
 			auto makeHangul = [&](int chosungIdx, int joongsungIdx, int jongsungIdx) -> std::string
-				{
-					unsigned int code = ((chosungIdx * 21) + joongsungIdx) * 28 + jongsungIdx + 0xAC00;
-					return unicode2Chars(code);
-				};
+			{
+				unsigned int code = ((chosungIdx * 21) + joongsungIdx) * 28 + jongsungIdx + 0xAC00;
+				return unicode2Chars(code);
+			};
 
-			auto findIndex = [&](const std::vector<const char*>& vec, const char* key) -> int
+			auto findIndex = [&](const std::vector<const char*>& vec, const char* key) -> int 
+			{
+				auto it = std::find_if(vec.begin(), vec.end(), [&](const char* item)
 				{
-					auto it = std::find_if(vec.begin(), vec.end(), [&](const char* item)
-						{
-							return std::strcmp(item, key) == 0;
-						});
+					return std::strcmp(item, key) == 0;
+				});
 
-					return (it != vec.end()) ? std::distance(vec.begin(), it) : -1;
-				};
+				return (it != vec.end()) ? std::distance(vec.begin(), it) : -1;
+			};
 
 			if (!strcmp(lastChar, chosung) && charType == KoreanCharType::JAEUM)
 			{
@@ -913,161 +1301,27 @@ namespace Utils
 		}
 		// koreanTextInput
 
-		const std::string boolToString(bool value, bool uppercase)
+#if defined(_WIN32)
+		const std::string convertFromWideString(const std::wstring& wstring)
 		{
-			if (uppercase)
-				return (value ? "TRUE" : "FALSE");
+			int numBytes = WideCharToMultiByte(CP_UTF8, 0, wstring.c_str(), (int)wstring.length(), nullptr, 0, nullptr, nullptr);
+			
+			std::string string(numBytes, 0);			
+			WideCharToMultiByte(CP_UTF8, 0, wstring.c_str(), (int)wstring.length(), (char*)string.c_str(), numBytes, nullptr, nullptr);
 
-			return (value ? "true" : "false");
-		}
-        // ===================== Pinyin matching =====================
-        // Expect utils/han.h to provide:
-        //   struct PinyinMapEntry { uint32_t code; const char* pinyin; };
-
-		// Lowercase ASCII only (do NOT touch non-ASCII bytes, avoid corrupting UTF-8)
-		static inline unsigned char toLowerAsciiChar(unsigned char c) {
-			return (c & 0x80) ? c : (unsigned char)std::tolower((int)c);
-		}
-		static inline std::string toLowerAscii(const std::string& s) {
-			std::string r; r.reserve(s.size());
-			for (unsigned char c : s) r.push_back(toLowerAsciiChar(c));
-			return r;
+			return string;
 		}
 
-		// 可按需增减：把这些当作“可跳过/可折叠”的 ASCII 分隔符
-		static inline bool isAsciiDelimiter(unsigned char c) {
-			if (c & 0x80) return false;
-			switch (c) {
-				case ' ': case '\t': case '_': case '-': case '.': case ',': case ':':
-				case ';': case '/': case '\\': case '\'': case '"':
-				case '(': case ')': case '[': case ']': case '{': case '}':
-				case '+': case '&': case '!': case '?': case '#': case '*':
-				case '|': case '~': case '`':
-					return true;
-				default: return false;
-			}
+		const std::wstring convertToWideString(const std::string& string)
+		{
+			int numBytes = MultiByteToWideChar(CP_UTF8, 0, string.c_str(), (int)string.length(), nullptr, 0);
+
+			std::wstring wstring(numBytes, 0);			
+			MultiByteToWideChar(CP_UTF8, 0, string.c_str(), (int)string.length(), (WCHAR*)wstring.c_str(), numBytes);
+
+			return wstring;
 		}
-
-        // 使用 han.h 提供的全局哈希表 s_mapPinyin
-        static inline const char* codepointToPinyin(uint32_t cp)
-        {
-            auto it = s_mapPinyin.find((int)cp);
-            if (it != s_mapPinyin.end())
-                return it->second;
-            return nullptr;
-        }
-
-        // Project s(UTF-8, may contain CJK) to an ASCII "pinyin/string" and
-        // then run a case-insensitive substring search against 'what'
-        bool containsIgnoreCasePinyin(const std::string& s, const std::string& what)
-        {
-            if (s.empty() || what.empty()) return false;
-
-            // Query (ASCII) to lowercase
-            std::string q = toLowerAscii(what);
-
-            // 快速路径：如果字符串全是ASCII字符，直接转换并匹配
-            bool allAscii = true;
-            for (unsigned char c : s) { if (c & 0x80) { allAscii = false; break; } }
-            if (allAscii)
-                return toLower(s).find(q) != std::string::npos;
-
-            // 用于逐个字匹配拼音首字母
-            std::string projection;
-            projection.reserve(s.size() * 3);
-
-            size_t cursor = 0;
-            size_t qCursor = 0;  // 用于遍历查询拼音的游标
-			bool started = false; // 是否已经消费过查询字符
-
-            while (cursor < s.size() && qCursor < q.size())
-            {
-				// 先吃掉查询侧的连续分隔符（保持“可折叠”）
-				while (qCursor < q.size() && isAsciiDelimiter((unsigned char)q[qCursor])) {
-					qCursor++;
-				}
-				if (qCursor >= q.size()) break;
-		
-                unsigned char c0 = (unsigned char)s[cursor];
-
-                if ((c0 & 0x80) == 0)
-                {
-		            // ASCII 分支：允许分隔符可跳过/可折叠；非分隔符按原“逐字符”逻辑
-		            unsigned char ls = toLowerAsciiChar(c0);
-		
-		            if (isAsciiDelimiter(ls)) {
-		                // 标题侧分隔符：跳过它（查询侧分隔符上面已吃掉）
-		                cursor++;
-		                continue;
-		            }
-		
-		            unsigned char lw = (unsigned char)q[qCursor];
-		            // q 已 toLowerAscii，这里直接对比
-		            if (ls == lw) {
-		                projection.push_back((char)ls);
-		                qCursor++;
-		                cursor++;
-						started = true;
-		                continue;
-		            } else {
-		                // 新：如果还没开始匹配，允许“滑动起点”——跳过标题这个 ASCII 字符
-		                if (!started) {
-		                    cursor++;
-		                    continue;
-		                }
-		                // 已经开始后仍不等 -> 失败（保留原严格逻辑）
-		                return false;
-		            }
-                }
-
-                size_t before = cursor;
-                unsigned int cp = chars2Unicode(s, cursor); // advances cursor
-                if (cursor == before) { cursor++; continue; } // safety
-
-                if (cp < 0x80)
-                {
-                    projection.push_back((char)std::tolower((int)cp));
-                    continue;
-                }
-
-                // 对多音字的拼音进行逐字匹配
-                if (const char* py = codepointToPinyin((uint32_t)cp))
-                {
-                    // 尝试使用每个拼音首字母与查询中的拼音匹配
-                    bool matched = false;
-                    for (const char* p = py; *p; ++p)
-                    {
-                        if (toLowerAsciiChar((unsigned char)*p) == (unsigned char)q[qCursor])
-                        {
-                            matched = true;
-                            qCursor++;  // 移动查询拼音的游标
-							started = true;
-                            break;
-                        }
-                    }
-                    if (matched)
-                    {
-                        projection.push_back(std::tolower((int)(unsigned char)py[0]));
-                    }
-                    else
-                    {
-                        // 如果没有匹配，跳过当前字
-                        continue;
-                    }
-                }
-                else
-                {
-                    // 没有拼音映射，忽略该字符
-                }
-            }
-
-            // 判断是否匹配成功
-            return (qCursor == q.size());
-        }
-
-        // =================== End pinyin matching =================
-
-
+#endif
 	} // String::
 
 } // Utils::

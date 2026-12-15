@@ -10,9 +10,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
-
 #include "HttpReq.h"
-
 
 struct TheGamesDBJSONRequestResources
 {

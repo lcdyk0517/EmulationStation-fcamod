@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_SCRAPERS_GAMES_DB_JSON_SCRAPER_H
 #define ES_APP_SCRAPERS_GAMES_DB_JSON_SCRAPER_H
@@ -14,8 +13,16 @@ namespace pugi
 class xml_document;
 }
 
-void thegamesdb_generate_json_scraper_requests(const ScraperSearchParams& params,
-	std::queue<std::unique_ptr<ScraperRequest>>& requests, std::vector<ScraperSearchResult>& results);
+class TheGamesDBScraper : public Scraper
+{
+public:
+	void generateRequests(const ScraperSearchParams& params,
+		std::queue<std::unique_ptr<ScraperRequest>>& requests,
+		std::vector<ScraperSearchResult>& results) override;
+
+	bool isSupportedPlatform(SystemData* system) override;
+	const std::set<ScraperMediaSource>& getSupportedMedias() override;
+};
 
 class TheGamesDBJSONRequest : public ScraperHttpRequest
 {
@@ -33,7 +40,8 @@ class TheGamesDBJSONRequest : public ScraperHttpRequest
 	}
 
   protected:
-	bool process(HttpReq* request, std::vector<ScraperSearchResult>& results) override;
+	void preProcess(const std::string& response) override;
+	bool process(const std::string& response, std::vector<ScraperSearchResult>& results) override;
 	bool isGameRequest() { return !mRequestQueue; }
 
 	std::queue<std::unique_ptr<ScraperRequest>>* mRequestQueue;

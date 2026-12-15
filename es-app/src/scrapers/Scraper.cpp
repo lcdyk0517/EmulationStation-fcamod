@@ -1,59 +1,215 @@
-#include <string>
 #include "scrapers/Scraper.h"
 
 #include "FileData.h"
+#include "ArcadeDBJSONScraper.h"
 #include "GamesDBJSONScraper.h"
 #include "ScreenScraper.h"
 #include "Log.h"
 #include "Settings.h"
 #include "SystemData.h"
-#include <FreeImage.h>
+#include "ImageIO.h"
+#include "resources/ResourceManager.h"
+
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#define STBI_WRITE_NO_STDIO
+#include "utils/stb_image_write.h"
+#include <cstring>
+#include <climits>
+#include <filesystem>
+#include <memory>
 #include <fstream>
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 #include <thread>
+#include <SDL_timer.h>
+#include "HfsDBScraper.h"
+#include "IGDBScraper.h"
+#include "utils/Uri.h"
 
-// batocera
-const std::map<std::string, generate_scraper_requests_func> scraper_request_funcs {
+#define OVERQUOTA_RETRY_DELAY 15000
+#define OVERQUOTA_RETRY_COUNT 5
+
+std::vector<std::pair<std::string, Scraper*>> Scraper::scrapers
+{
 #ifdef SCREENSCRAPER_DEV_LOGIN
-	{ "ScreenScraper", &screenscraper_generate_scraper_requests },
+	{ "ScreenScraper", new ScreenScraperScraper() },
 #endif
+
 #ifdef GAMESDB_APIKEY
-	{ "TheGamesDB", &thegamesdb_generate_json_scraper_requests }
+	{ "TheGamesDB", new TheGamesDBScraper() },
 #endif
+
+#ifdef HFS_DEV_LOGIN
+	{ "HfsDB", new HfsDBScraper() },
+#endif
+
+	{ "IGDB", new IGDBScraper() },
+	{ "ArcadeDB", new ArcadeDBScraper() }
 };
 
-std::unique_ptr<ScraperSearchHandle> startScraperSearch(const ScraperSearchParams& params)
+std::string Scraper::getScraperName(Scraper* scraper)
 {
-	const std::string& name = Settings::getInstance()->getString("Scraper");
+	for (auto engine : scrapers)
+		if (scraper == engine.second)
+			return engine.first;
 
+	return std::string();
+}
+
+int Scraper::getScraperIndex(const std::string& name)
+{
+	for (int i = 0 ; i < scrapers.size() ; i++)
+		if (name == scrapers[i].first)
+			return i;
+
+	return -1;
+}
+
+std::string Scraper::getScraperNameFromIndex(int index)
+{
+	if (index >= 0 && index < scrapers.size())
+		return scrapers[index].first;
+
+	return std::string();
+}
+
+Scraper* Scraper::getScraper(const std::string name)
+{	
+	auto scraper = name;
+	if(scraper.empty())
+		scraper = Settings::getInstance()->getString("Scraper");
+	
+	for (auto scrap : Scraper::scrapers)
+		if (scrap.first == scraper)
+			return scrap.second;
+
+	return nullptr;
+}
+
+bool Scraper::isValidConfiguredScraper()
+{
+	return getScraper() != nullptr;
+}
+
+bool Scraper::hasAnyMedia(FileData* file)
+{
+	if (isMediaSupported(ScraperMediaSource::Screenshot) || isMediaSupported(ScraperMediaSource::Box2d) || isMediaSupported(ScraperMediaSource::Box3d) || isMediaSupported(ScraperMediaSource::Mix) || isMediaSupported(ScraperMediaSource::TitleShot) || isMediaSupported(ScraperMediaSource::FanArt))
+		if (!Settings::getInstance()->getString("ScrapperImageSrc").empty() && !file->getMetadata(MetaDataId::Image).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Image)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Box2d) || isMediaSupported(ScraperMediaSource::Box3d))
+		if (!Settings::getInstance()->getString("ScrapperThumbSrc").empty() && !file->getMetadata(MetaDataId::Thumbnail).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Thumbnail)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Wheel) || isMediaSupported(ScraperMediaSource::Marquee))
+		if (!Settings::getInstance()->getString("ScrapperLogoSrc").empty() && !file->getMetadata(MetaDataId::Marquee).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Marquee)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Manual))
+		if (Settings::getInstance()->getBool("ScrapeManual") && !file->getMetadata(MetaDataId::Manual).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Manual)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Map))
+		if (Settings::getInstance()->getBool("ScrapeMap") && !file->getMetadata(MetaDataId::Map).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Map)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::FanArt))
+		if (Settings::getInstance()->getBool("ScrapeFanart") && !file->getMetadata(MetaDataId::FanArt).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::FanArt)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Video))
+		if (Settings::getInstance()->getBool("ScrapeVideos") && !file->getMetadata(MetaDataId::Video).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Video)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::BoxBack))
+		if (Settings::getInstance()->getBool("ScrapeBoxBack") && !file->getMetadata(MetaDataId::BoxBack).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::BoxBack)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::TitleShot))
+		if (Settings::getInstance()->getBool("ScrapeTitleShot") && !file->getMetadata(MetaDataId::TitleShot).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::TitleShot)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Cartridge))
+		if (Settings::getInstance()->getBool("ScrapeCartridge") && !file->getMetadata(MetaDataId::Cartridge).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Cartridge)))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Bezel_16_9))
+		if (Settings::getInstance()->getBool("ScrapeBezel") && !file->getMetadata(MetaDataId::Bezel).empty() && Utils::FileSystem::exists(file->getMetadata(MetaDataId::Bezel)))
+			return true;
+	
+	return false;
+}
+
+bool Scraper::hasMissingMedia(FileData* file)
+{
+	if (isMediaSupported(ScraperMediaSource::Screenshot) || isMediaSupported(ScraperMediaSource::Box2d) || isMediaSupported(ScraperMediaSource::Box3d) || isMediaSupported(ScraperMediaSource::Mix) || isMediaSupported(ScraperMediaSource::TitleShot) || isMediaSupported(ScraperMediaSource::FanArt))
+		if (!Settings::getInstance()->getString("ScrapperImageSrc").empty() && (file->getMetadata(MetaDataId::Image).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Image))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Box2d) || isMediaSupported(ScraperMediaSource::Box3d))
+		if (!Settings::getInstance()->getString("ScrapperThumbSrc").empty() && (file->getMetadata(MetaDataId::Thumbnail).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Thumbnail))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Wheel) || isMediaSupported(ScraperMediaSource::Marquee))
+		if (!Settings::getInstance()->getString("ScrapperLogoSrc").empty() && (file->getMetadata(MetaDataId::Marquee).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Marquee))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Manual))
+		if (Settings::getInstance()->getBool("ScrapeManual") && (file->getMetadata(MetaDataId::Manual).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Manual))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Map))
+		if (Settings::getInstance()->getBool("ScrapeMap") && (file->getMetadata(MetaDataId::Map).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Map))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::FanArt))
+		if (Settings::getInstance()->getBool("ScrapeFanart") && (file->getMetadata(MetaDataId::FanArt).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::FanArt))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Video))
+		if (Settings::getInstance()->getBool("ScrapeVideos") && (file->getMetadata(MetaDataId::Video).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Video))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::BoxBack))
+		if (Settings::getInstance()->getBool("ScrapeBoxBack") && (file->getMetadata(MetaDataId::BoxBack).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::BoxBack))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::TitleShot))
+		if (Settings::getInstance()->getBool("ScrapeTitleShot") && (file->getMetadata(MetaDataId::TitleShot).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::TitleShot))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Cartridge))
+		if (Settings::getInstance()->getBool("ScrapeCartridge") && (file->getMetadata(MetaDataId::Cartridge).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Cartridge))))
+			return true;
+
+	if (isMediaSupported(ScraperMediaSource::Bezel_16_9))
+		if (Settings::getInstance()->getBool("ScrapeBezel") && (file->getMetadata(MetaDataId::Bezel).empty() || !Utils::FileSystem::exists(file->getMetadata(MetaDataId::Bezel))))
+			return true;
+	
+
+	return false;
+}
+
+bool Scraper::isMediaSupported(const Scraper::ScraperMediaSource& md)
+{
+	auto mdds = getSupportedMedias();
+	return mdds.find(md) != mdds.cend();
+}
+
+std::unique_ptr<ScraperSearchHandle> Scraper::search(const ScraperSearchParams& params)
+{
 	std::unique_ptr<ScraperSearchHandle> handle(new ScraperSearchHandle());
-
-	// Check if the Scraper in the settings still exists as a registered scraping source.
-	auto it = scraper_request_funcs.find(name);
-	if (it != scraper_request_funcs.end())
-		it->second(params, handle->mRequestQueue, handle->mResults);
-	else
-		LOG(LogWarning) << "Configured scraper (" << name << ") unavailable, scraping aborted.";	
-
+	generateRequests(params, handle->mRequestQueue, handle->mResults);
 	return handle;
 }
 
-std::vector<std::string> getScraperList()
+std::vector<std::string> Scraper::getScraperList()
 {
 	std::vector<std::string> list;
-	for(auto it = scraper_request_funcs.cbegin(); it != scraper_request_funcs.cend(); it++)
-	{
-		list.push_back(it->first);
-	}
+	for(auto& it : Scraper::scrapers)
+		list.push_back(it.first);
 
 	return list;
-}
-
-bool isValidConfiguredScraper()
-{
-	const std::string& name = Settings::getInstance()->getString("Scraper");
-	return scraper_request_funcs.find(name) != scraper_request_funcs.end();
 }
 
 // ScraperSearchHandle
@@ -76,8 +232,8 @@ void ScraperSearchHandle::update()
 
 		if(status == ASYNC_ERROR)
 		{
-			// propegate error
-			setError(req.getErrorCode(), req.getStatusString());
+			// propagate error
+			setError(req.getErrorCode(), Utils::String::removeHtmlTags(req.getStatusString()));
 
 			// empty our queue
 			while(!mRequestQueue.empty())
@@ -87,12 +243,17 @@ void ScraperSearchHandle::update()
 		}
 
 		// finished this one, see if we have any more
-		if(status == ASYNC_DONE)
+		if (status == ASYNC_DONE)
 		{
-			mRequestQueue.pop();
+			// If we have results, exit, else process the next request
+			if (mResults.size() > 0)
+			{
+				while (!mRequestQueue.empty())
+					mRequestQueue.pop();
+			}
+			else
+				mRequestQueue.pop();
 		}
-
-		// status == ASYNC_IN_PROGRESS
 	}
 
 	// we finished without any errors!
@@ -103,21 +264,21 @@ void ScraperSearchHandle::update()
 	}
 }
 
-
-
-// ScraperRequest
-ScraperRequest::ScraperRequest(std::vector<ScraperSearchResult>& resultsWrite) : mResults(resultsWrite)
-{
-}
-
-
 // ScraperHttpRequest
-ScraperHttpRequest::ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url) 
+ScraperHttpRequest::ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url, HttpReqOptions* options)
 	: ScraperRequest(resultsWrite)
 {
 	setStatus(ASYNC_IN_PROGRESS);
-	mRequest = new HttpReq(url);
+
+	if (options != nullptr)
+		mOptions = *options;
+	
+	mRequest = new HttpReq(url, &mOptions);
+	mUrl = url;
 	mRetryCount = 0;
+	mOverQuotaPendingTime = 0;
+	mOverQuotaRetryDelay = OVERQUOTA_RETRY_DELAY;
+	mOverQuotaRetryCount = OVERQUOTA_RETRY_COUNT;
 }
 
 ScraperHttpRequest::~ScraperHttpRequest()
@@ -125,47 +286,99 @@ ScraperHttpRequest::~ScraperHttpRequest()
 	delete mRequest;	
 }
 
+std::string ScraperHttpRequest::getDependencyResponse(const std::string& id) const
+{
+	auto it = mResponses.find(id);
+	if (it == mResponses.cend())
+		return "";
+
+	return it->second;
+}
+
 void ScraperHttpRequest::update()
 {
+	if (mOverQuotaPendingTime > 0)
+	{
+		int lastTime = SDL_GetTicks();
+		if (lastTime - mOverQuotaPendingTime > mOverQuotaRetryDelay)
+		{
+			mOverQuotaPendingTime = 0;
+
+			LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying";
+
+			std::string url = mRequest->getUrl();
+			delete mRequest;
+			mRequest = new HttpReq(url, &mOptions);
+		}
+
+		return;
+	}
+
 	HttpReq::Status status = mRequest->status();
 
 	// not ready yet
 	if (status == HttpReq::REQ_IN_PROGRESS)
 		return;
 
-	if(status == HttpReq::REQ_SUCCESS)
+	if (status == HttpReq::REQ_SUCCESS)
 	{
+		std::string body = mRequest->getContent();
+		mResponses[mDependencyId] = body;
+
+		if (mDependencyId.empty())
+			preProcess(body);
+
+		if (!mDependencyQueue.empty())
+		{
+			status = HttpReq::REQ_IN_PROGRESS;
+				
+			auto item = mDependencyQueue.front();
+			mDependencyQueue.pop();
+
+			mDependencyId = item.first;
+			std::string url = item.second;	
+			delete mRequest;
+			mRequest = new HttpReq(url, &mOptions);
+			return;
+		}
+
 		setStatus(ASYNC_DONE); // if process() has an error, status will be changed to ASYNC_ERROR
-		process(mRequest, mResults);
+		process(mResponses[""], mResults);
 		return;
 	}
 
 	if (status == HttpReq::REQ_429_TOOMANYREQUESTS)
 	{
 		mRetryCount++;
-		if (mRetryCount > 4)
+		if (mRetryCount >= mOverQuotaRetryCount)
 		{
 			setStatus(ASYNC_DONE); // Ignore error
 			return;
 		}
 
+
+		auto retryDelay = mRequest->getResponseHeader("Retry-After");
+		if (!retryDelay.empty())
+		{
+			mOverQuotaRetryCount = 1;
+			mOverQuotaRetryDelay = Utils::String::toInteger(retryDelay) * 1000;
+
+			if (!retryOn249() && mOverQuotaRetryDelay > 5000)
+			{
+				setStatus(ASYNC_DONE); // Ignore error if delay > 5 seconds
+				return;
+			}
+		}
+
 		setStatus(ASYNC_IN_PROGRESS);
 
-		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Wait before Retrying";
-
-		std::string url = mRequest->getUrl();
-		std::this_thread::sleep_for(std::chrono::seconds(mRetryCount < 3 ? 5 : 10));
-		
-		delete mRequest;
-		mRequest = new HttpReq(url);
-
-		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying";
-
+		mOverQuotaPendingTime = SDL_GetTicks();
+		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying in " << mOverQuotaRetryDelay << " seconds";
 		return;
 	}
 
 	// Ignored errors
-	if (status == HttpReq::REQ_404_NOTFOUND || status == HttpReq::REQ_IO_ERROR)
+	if (isNotFound(status) || status == HttpReq::REQ_IO_ERROR)
 	{
 		setStatus(ASYNC_DONE);
 		return;
@@ -174,154 +387,90 @@ void ScraperHttpRequest::update()
 	// Blocking errors
 	if (status != HttpReq::REQ_SUCCESS)
 	{		
-		setError(status, mRequest->getErrorMsg());
+		setError(status, Utils::String::removeHtmlTags(mRequest->getErrorMsg()));
 		return;
 	}	
-	
+
 	// everything else is some sort of error
 	LOG(LogError) << "ScraperHttpRequest network error (status: " << status << ") - " << mRequest->getErrorMsg();
-	setError(mRequest->getErrorMsg());
+	setError(Utils::String::removeHtmlTags(mRequest->getErrorMsg()));
 }
 
+std::unique_ptr<MDResolveHandle> ScraperSearchResult::resolveMetaDataAssets(const ScraperSearchParams& search)
+{
+	return std::unique_ptr<MDResolveHandle>(new MDResolveHandle(*this, search));
+}
 
 // metadata resolving stuff
-
-std::unique_ptr<MDResolveHandle> resolveMetaDataAssets(const ScraperSearchResult& result, const ScraperSearchParams& search)
-{
-	return std::unique_ptr<MDResolveHandle>(new MDResolveHandle(result, search));
-}
-
 MDResolveHandle::MDResolveHandle(const ScraperSearchResult& result, const ScraperSearchParams& search) : mResult(result)
 {
 	mPercent = -1;
 
-	std::string ext;
+	bool overWriteMedias = Settings::getInstance()->getBool("ScrapeOverWrite") && search.overWriteMedias;
 
-	// If we have a file extension returned by the scraper, then use it.
-	// Otherwise, try to guess it by the name of the URL, which point to an image.
-	if (!result.imageType.empty())
+	for (auto& url : result.urls)
 	{
-		ext = result.imageType;
-	}
-	else 
-	{
-		size_t dot = result.imageUrl.find_last_of('.');
+		if (url.second.url.empty())
+			continue;
 
-		if (dot != std::string::npos)
-			ext = result.imageUrl.substr(dot, std::string::npos);
-	}
-
-	bool ss = Settings::getInstance()->getString("Scraper") == "ScreenScraper";
-
-	auto tmp = Settings::getInstance()->getString("ScrapperImageSrc");
-	auto md = search.game->getMetadata().get("image");
-
-	if (!search.overWriteMedias && ss && !Settings::getInstance()->getString("ScrapperImageSrc").empty() && Utils::FileSystem::exists(search.game->getMetadata().get("image")))
-		mResult.mdl.set("image", search.game->getMetadata().get("image"));
-	else if (!result.imageUrl.empty())
-	{
-		std::string imgPath = getSaveAsPath(search, "image", ext);
-
-		if (!search.overWriteMedias && Utils::FileSystem::exists(imgPath))
+		if (!overWriteMedias && Utils::FileSystem::exists(search.game->getMetadata(url.first)))
 		{
-			mResult.mdl.set("image", imgPath);
+			mResult.mdl.set(url.first, search.game->getMetadata(url.first));
+			if (mResult.urls.find(url.first) != mResult.urls.cend())
+				mResult.urls[url.first].url = "";
 
-			if (mResult.thumbnailUrl.find(mResult.imageUrl) == 0)
-				mResult.thumbnailUrl = "";
-
-			mResult.imageUrl = "";
+			continue;
 		}
-		else
+
+		bool resize = true;
+
+		std::string suffix = "image";
+		switch (url.first)
+		{
+		case MetaDataId::Video: suffix = "video";  resize = false; break;
+		case MetaDataId::FanArt: suffix = "fanart"; resize = false; break;
+		case MetaDataId::BoxBack: suffix = "boxback"; resize = false; break;
+		case MetaDataId::BoxArt: suffix = "box"; resize = false; break;
+		case MetaDataId::Wheel: suffix = "wheel"; resize = false; break;		
+		case MetaDataId::TitleShot: suffix = "titleshot"; break;
+		case MetaDataId::Manual: suffix = "manual"; resize = false;  break;
+		case MetaDataId::Magazine: suffix = "magazine"; resize = false;  break;
+		case MetaDataId::Map: suffix = "map"; resize = false; break;
+		case MetaDataId::Cartridge: suffix = "cartridge"; break;
+		case MetaDataId::Bezel: suffix = "bezel"; resize = false; break;
+		}
+
+		auto ext = url.second.format;
+		if (ext.empty())
+			ext = Utils::FileSystem::getExtension(url.second.url);
+
+		std::string resourcePath = Scraper::getSaveAsPath(search.game, url.first, ext);
+
+		if (!overWriteMedias && Utils::FileSystem::exists(resourcePath))
+		{
+			mResult.mdl.set(url.first, resourcePath);
+			if (mResult.urls.find(url.first) != mResult.urls.cend())
+				mResult.urls[url.first].url = "";
+
+			continue;
+		}
 
 		mFuncs.push_back(new ResolvePair(
-			[this, result, imgPath] 
+			[this, url, resourcePath, resize] 
 			{ 
-				return downloadImageAsync(result.imageUrl, imgPath); 
+				return downloadImageAsync(url.second.url, resourcePath, resize); 
 			},
-			[this, imgPath]
+			[this, url](ImageDownloadHandle* result)
 			{
-				mResult.mdl.set("image", imgPath);
+				auto finalFile = result->getImageFileName();
 
-				if (mResult.thumbnailUrl.find(mResult.imageUrl) == 0)
-					mResult.thumbnailUrl = "";
+				if (Utils::FileSystem::getFileSize(finalFile) > 0)
+					mResult.mdl.set(url.first, finalFile);
 
-				mResult.imageUrl = "";
-			}, "image", result.mdl.getName()));
-	}
-
-	if (!search.overWriteMedias && ss && !Settings::getInstance()->getString("ScrapperThumbSrc").empty() && Utils::FileSystem::exists(search.game->getMetadata().get("thumbnail")))
-		mResult.mdl.set("thumbnail", search.game->getMetadata().get("thumbnail"));
-	else if (!result.thumbnailUrl.empty() && (result.imageUrl.empty() || result.thumbnailUrl.find(result.imageUrl) != 0))
-	{
-		std::string thumbPath = getSaveAsPath(search, "thumb", ext);
-
-		if (!search.overWriteMedias && Utils::FileSystem::exists(thumbPath))
-		{
-			mResult.mdl.set("thumbnail", thumbPath);
-			mResult.thumbnailUrl = "";
-		}
-		else
-
-		mFuncs.push_back(new ResolvePair(
-			[this, result, thumbPath]
-			{
-				return downloadImageAsync(result.thumbnailUrl, thumbPath);
+				if (mResult.urls.find(url.first) != mResult.urls.cend())
+					mResult.urls[url.first].url = "";
 			},
-			[this, thumbPath]
-			{
-				mResult.mdl.set("thumbnail", thumbPath);
-				mResult.thumbnailUrl = "";
-			}, "thumbnail", result.mdl.getName()));
-	}
-
-	if (!search.overWriteMedias && ss && !Settings::getInstance()->getString("ScrapperLogoSrc").empty() && Utils::FileSystem::exists(search.game->getMetadata().get("marquee")))
-		mResult.mdl.set("marquee", search.game->getMetadata().get("marquee"));
-	else if (!result.marqueeUrl.empty())
-	{
-		std::string marqueePath = getSaveAsPath(search, "marquee", ext);
-
-		if (!search.overWriteMedias && Utils::FileSystem::exists(marqueePath))
-		{
-			mResult.mdl.set("marquee", marqueePath);
-			mResult.marqueeUrl = "";
-		}
-		else
-
-		mFuncs.push_back(new ResolvePair(
-			[this, result, marqueePath]
-			{
-				return downloadImageAsync(result.marqueeUrl, marqueePath);
-			}, 
-			[this, marqueePath]
-			{
-				mResult.mdl.set("marquee", marqueePath);
-				mResult.marqueeUrl = "";
-			}, "marquee", result.mdl.getName()));
-	}
-
-	if (!search.overWriteMedias && Settings::getInstance()->getBool("ScrapeVideos") && Utils::FileSystem::exists(search.game->getMetadata().get("video")))
-		mResult.mdl.set("video", search.game->getMetadata().get("video"));
-	else if (!result.videoUrl.empty())
-	{
-		std::string videoPath = getSaveAsPath(search, "video", ".mp4");
-
-		if (!search.overWriteMedias && Utils::FileSystem::exists(videoPath))
-		{
-			mResult.mdl.set("video", videoPath);
-			mResult.videoUrl = "";
-		}
-		else
-
-		mFuncs.push_back(new ResolvePair(
-			[this, result, videoPath]
-			{
-				return downloadImageAsync(result.videoUrl, videoPath);
-			},
-			[this, videoPath]
-			{
-				mResult.mdl.set("video", videoPath);
-				mResult.videoUrl = "";
-			}, "video", result.mdl.getName()));
+			suffix, result.mdl.getName()));
 	}
 
 	auto it = mFuncs.cbegin();
@@ -361,8 +510,8 @@ void MDResolveHandle::update()
 		return;
 	}
 	else if (pPair->handle->status() == ASYNC_DONE)
-	{
-		pPair->onFinished();
+	{		
+		pPair->onFinished(pPair->handle.get());
 		mFuncs.erase(it);
 		delete pPair;
 
@@ -379,16 +528,52 @@ void MDResolveHandle::update()
 		setStatus(ASYNC_DONE);
 }
 
-std::unique_ptr<ImageDownloadHandle> downloadImageAsync(const std::string& url, const std::string& saveAs)
+std::unique_ptr<ImageDownloadHandle> MDResolveHandle::downloadImageAsync(const std::string& url, const std::string& saveAs, bool resize)
 {
+	LOG(LogDebug) << "downloadImageAsync : " << url << " -> " << saveAs;
+
 	return std::unique_ptr<ImageDownloadHandle>(new ImageDownloadHandle(url, saveAs, 
-		Settings::getInstance()->getInt("ScraperResizeWidth"), Settings::getInstance()->getInt("ScraperResizeHeight")));
+		resize ? Settings::getInstance()->getInt("ScraperResizeWidth") : 0,
+		resize ? Settings::getInstance()->getInt("ScraperResizeHeight") : 0));
 }
 
 ImageDownloadHandle::ImageDownloadHandle(const std::string& url, const std::string& path, int maxWidth, int maxHeight) : 
 	mSavePath(path), mMaxWidth(maxWidth), mMaxHeight(maxHeight)
 {
-	mRequest = new HttpReq(url, path);
+	mRetryCount = 0;
+	mOverQuotaPendingTime = 0;
+	mOverQuotaRetryDelay = OVERQUOTA_RETRY_DELAY;
+	mOverQuotaRetryCount = OVERQUOTA_RETRY_COUNT;
+
+	HttpReqOptions options;
+	options.outputFilename = path;
+
+	if (url.find("screenscraper") != std::string::npos && url.find("/medias/") != std::string::npos)
+	{
+		auto splits = Utils::String::split(url, '/', true);
+		if (splits.size() > 1)
+			options.customHeaders.push_back("Referer: https://" + splits[1] + "/gameinfos.php?gameid=" + splits[splits.size() - 2] + "&action=onglet&zone=gameinfosmedias");
+	}
+
+	if (url.find("screenscraper") != std::string::npos && (path.find(".jpg") != std::string::npos || path.find(".png") != std::string::npos) && url.find("media=map") == std::string::npos)
+	{
+		Utils::Uri uri(url);
+
+		if (maxWidth > 0)
+		{
+			uri.arguments.set("maxwidth", std::to_string(maxWidth));
+			uri.arguments.set("maxheight", std::to_string(maxWidth));
+		}
+		else if (maxHeight > 0)
+		{
+			uri.arguments.set("maxwidth", std::to_string(maxHeight));
+			uri.arguments.set("maxheight", std::to_string(maxHeight));
+		}
+
+		mRequest = new HttpReq(uri.toString(), &options);
+	}
+	else
+		mRequest = new HttpReq(url, &options);
 }
 
 ImageDownloadHandle::~ImageDownloadHandle()
@@ -406,6 +591,23 @@ int ImageDownloadHandle::getPercent()
 
 void ImageDownloadHandle::update()
 {
+	if (mOverQuotaPendingTime > 0)
+	{
+		int lastTime = SDL_GetTicks();
+		if (lastTime - mOverQuotaPendingTime > mOverQuotaRetryDelay)
+		{
+			mOverQuotaPendingTime = 0;
+
+			LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying";
+
+			std::string url = mRequest->getUrl();
+			delete mRequest;
+			mRequest = new HttpReq(url, mSavePath);
+		}
+
+		return;
+	}
+
 	HttpReq::Status status = mRequest->status();
 
 	if (status == HttpReq::REQ_IN_PROGRESS)
@@ -414,7 +616,7 @@ void ImageDownloadHandle::update()
 	if (status == HttpReq::REQ_429_TOOMANYREQUESTS)
 	{
 		mRetryCount++;
-		if (mRetryCount > 4)
+		if (mRetryCount >= mOverQuotaRetryCount)
 		{
 			setStatus(ASYNC_DONE); // Ignore error
 			return;
@@ -422,16 +624,15 @@ void ImageDownloadHandle::update()
 
 		setStatus(ASYNC_IN_PROGRESS);
 
-		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Wait before Retrying";
+		auto retryDelay = mRequest->getResponseHeader("Retry-After");
+		if (!retryDelay.empty())
+		{
+			mOverQuotaRetryCount = 1;
+			mOverQuotaRetryDelay = Utils::String::toInteger(retryDelay) * 1000;
+		}
 
-		std::string url = mRequest->getUrl();
-		std::this_thread::sleep_for(std::chrono::seconds(mRetryCount < 3 ? 5 : 10));
-
-		delete mRequest;
-		mRequest = new HttpReq(url, mSavePath);
-
-		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying";
-
+		mOverQuotaPendingTime = SDL_GetTicks();
+		LOG(LogDebug) << "REQ_429_TOOMANYREQUESTS : Retrying in " << mOverQuotaRetryDelay << " seconds";
 		return;
 	}
 
@@ -445,15 +646,48 @@ void ImageDownloadHandle::update()
 	// Blocking errors
 	if (status != HttpReq::REQ_SUCCESS)
 	{
-		setError(status, mRequest->getErrorMsg());
+		setError(status, Utils::String::removeHtmlTags(mRequest->getErrorMsg()));
 		return;
 	}
 
 	if (status == HttpReq::REQ_SUCCESS && mStatus == ASYNC_IN_PROGRESS)
 	{
-		// It's an image ?
 		std::string ext = Utils::String::toLower(Utils::FileSystem::getExtension(mSavePath));
-		if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp" || ext == ".gif")
+
+		// Make sure extension is the good one, according to the response 'Content-Type'
+		std::string contentType = mRequest->getResponseHeader("Content-Type");
+		if (!contentType.empty())
+		{
+			std::string trueExtension;
+			if (Utils::String::startsWith(contentType, "image/"))
+			{
+				trueExtension = "." + contentType.substr(6);
+				if (trueExtension == ".jpeg")
+					trueExtension = ".jpg";
+				else if (trueExtension == ".svg+xml")
+					trueExtension = ".svg";
+
+			}
+			else if (Utils::String::startsWith(contentType, "video/"))
+			{
+				trueExtension = "." + contentType.substr(6);
+				if (trueExtension == ".quicktime")
+					trueExtension = ".mov";
+			}
+
+			if (!trueExtension.empty() && trueExtension != ext)
+			{
+				auto newFileName = Utils::FileSystem::changeExtension(mSavePath, trueExtension);
+				if (Utils::FileSystem::renameFile(mSavePath, newFileName))
+				{
+					mSavePath = newFileName;
+					ext = trueExtension;
+				}
+			}
+		}
+
+		// It's an image ?
+		if (mSavePath.find("-fanart") == std::string::npos && mSavePath.find("-bezel") == std::string::npos && mSavePath.find("-map") == std::string::npos && (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp"))
 		{
 			try { resizeImage(mSavePath, mMaxWidth, mMaxHeight); }
 			catch(...) { }
@@ -463,99 +697,78 @@ void ImageDownloadHandle::update()
 	setStatus(ASYNC_DONE);
 }
 
-//you can pass 0 for width or height to keep aspect ratio
 bool resizeImage(const std::string& path, int maxWidth, int maxHeight)
 {
-	// nothing to do
-	if(maxWidth == 0 && maxHeight == 0)
-		return true;
+	if (!maxWidth && !maxHeight) return true;
+	auto source = ResourceManager::getInstance()->getFileData(path);
+	if (!source.ptr || source.length < 8 || source.length > INT_MAX) return false;
+	auto bytes = source.ptr.get();
+	bool jpeg = bytes[0] == 0xff && bytes[1] == 0xd8;
+	bool png = std::memcmp(bytes, "\x89PNG\r\n\x1a\n", 8) == 0;
+	// A mislabeled GIF must also keep its original frames.
+	if (!std::memcmp(bytes, "GIF87a", 6) || !std::memcmp(bytes, "GIF89a", 6)) return true;
+	bool bmp = bytes[0] == 'B' && bytes[1] == 'M';
+	if (!jpeg && !png && !bmp) return false;
 
-	FREE_IMAGE_FORMAT format = FIF_UNKNOWN;
-	FIBITMAP* image = NULL;
-	
-	//detect the filetype
-	format = FreeImage_GetFileType(path.c_str(), 0);
-	if(format == FIF_UNKNOWN)
-		format = FreeImage_GetFIFFromFilename(path.c_str());
-	if(format == FIF_UNKNOWN)
-	{
-		LOG(LogError) << "Error - could not detect filetype for image \"" << path << "\"!";
+	std::vector<unsigned char> resized;
+	if (!ImageIO::resizeForScraper(bytes, static_cast<int>(source.length), maxWidth, maxHeight, resized))
 		return false;
-	}
+	if (resized.empty()) return true;
 
-	//make sure we can read this filetype first, then load it
-	if(FreeImage_FIFSupportsReading(format))
-	{
-		image = FreeImage_Load(format, path.c_str());
-	}else{
-		LOG(LogError) << "Error - file format reading not supported for image \"" << path << "\"!";
-		return false;
-	}
-
-	float width = (float)FreeImage_GetWidth(image);
-	float height = (float)FreeImage_GetHeight(image);
-
-	if (width == 0 || height == 0)
-	{
-		FreeImage_Unload(image);
-		return true;
-	}
-
-	if(maxWidth == 0)
-		maxWidth = (int)((maxHeight / height) * width);
-	else if(maxHeight == 0)
-		maxHeight = (int)((maxWidth / width) * height);
-	
-	if (width <= maxWidth && height <= maxHeight)
-	{
-		FreeImage_Unload(image);
-		return true;
-	}
-		
-	FIBITMAP* imageRescaled = FreeImage_Rescale(image, maxWidth, maxHeight, FILTER_BILINEAR);
-	FreeImage_Unload(image);
-
-	if(imageRescaled == NULL)
-	{
-		LOG(LogError) << "Could not resize image! (not enough memory? invalid bitdepth?)";
-		return false;
-	}
-
-	bool saved = false;
-	
-	try
-	{
-		saved = (FreeImage_Save(format, imageRescaled, path.c_str()) != 0);
-	}
-	catch(...) { }
-
-	FreeImage_Unload(imageRescaled);
-
-	if(!saved)
-		LOG(LogError) << "Failed to save resized image!";
-
+	namespace fs = std::filesystem;
+	auto destination = fs::u8path(path);
+	auto temp = destination;
+	temp += ".resize";
+	std::error_code error;
+	std::ofstream output(temp, std::ios::binary);
+	if (!output) return false;
+	auto write = [](void* stream, void* data, int size) { static_cast<std::ofstream*>(stream)->write(static_cast<const char*>(data), size); };
+	bool saved;
+	if (jpeg)
+		saved = stbi_write_jpg_to_func(write, &output, maxWidth, maxHeight, 4, resized.data(), 80);
+	else if (png)
+		saved = stbi_write_png_to_func(write, &output, maxWidth, maxHeight, 4, resized.data(), 0);
+	else
+		saved = stbi_write_bmp_to_func(write, &output, maxWidth, maxHeight, 4, resized.data());
+	output.close();
+	saved = saved && output.good();
+	if (saved) fs::rename(temp, destination, error);
+	saved = saved && !error;
+	fs::remove(temp, error);
 	return saved;
 }
 
-std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& suffix, const std::string& extension)
+std::string Scraper::getSaveAsPath(FileData* game, const MetaDataId metadataId, const std::string& extension)
 {
-	const std::string subdirectory = params.system->getName();
-	const std::string name = Utils::FileSystem::getStem(params.game->getPath()) + "-" + suffix;
+	std::string suffix = "image";
+	std::string folder = "images";
 
-	std::string subFolder = "images";
-	if (suffix == "video")
-		subFolder = "videos";
+	switch (metadataId)
+	{
+	case MetaDataId::Thumbnail: suffix = "thumb"; break;
+	case MetaDataId::Marquee: suffix = "marquee"; break;
+	case MetaDataId::Video: suffix = "video"; folder = "videos"; break;
+	case MetaDataId::FanArt: suffix = "fanart"; break;
+	case MetaDataId::BoxBack: suffix = "boxback"; break;
+	case MetaDataId::BoxArt: suffix = "box"; break;
+	case MetaDataId::Wheel: suffix = "wheel"; break;
+	case MetaDataId::TitleShot: suffix = "titleshot"; break;
+	case MetaDataId::Manual: suffix = "manual"; folder = "manuals";  break;
+	case MetaDataId::Magazine: suffix = "magazine"; folder = "magazines"; break;
+	case MetaDataId::Map: suffix = "map"; break;
+	case MetaDataId::Cartridge: suffix = "cartridge"; break;
+	case MetaDataId::Bezel: suffix = "bezel"; break;
+	}
 
-	std::string path = params.system->getRootFolder()->getPath() + "/" + subFolder + "/"; // batocera
+	auto system = game->getSourceFileData()->getSystem();
+
+	const std::string subdirectory = system->getName();
+	const std::string name = Utils::FileSystem::getStem(game->getPath()) + "-" + suffix;
+
+	std::string path = system->getRootFolder()->getPath() + "/" + folder + "/";
 
 	if(!Utils::FileSystem::exists(path))
 		Utils::FileSystem::createDirectory(path);
-
-	// batocera
-	//path += subdirectory + "/";
-	//
-	//if(!Utils::FileSystem::exists(path))
-	//	Utils::FileSystem::createDirectory(path);
 
 	path += name + extension;
 	return path;

@@ -1,12 +1,15 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_ILIST_H
 #define ES_CORE_COMPONENTS_ILIST_H
 
 #include "components/ImageComponent.h"
+#include "utils/StringUtil.h"
 #include "resources/Font.h"
 #include "PowerSaver.h"
 #include "ThemeData.h"
+#include "Settings.h"
+#include <vector>
+#include "Log.h"
 
 enum CursorState
 {
@@ -48,6 +51,12 @@ const ScrollTier SLOW_SCROLL_TIERS[] = {
 };
 const ScrollTierList LIST_SCROLL_STYLE_SLOW = { 2, SLOW_SCROLL_TIERS };
 
+class ILongMouseClickEvent
+{
+public:
+	virtual void onLongMouseClick(GuiComponent* component) = 0;
+};
+
 template <typename EntryData, typename UserData>
 class IList : public GuiComponent
 {
@@ -77,9 +86,9 @@ protected:
 	const ListLoopType mLoopType;
 
 	std::vector<Entry> mEntries;
-
+	
 public:
-	IList(Window* window, const ScrollTierList& tierList = LIST_SCROLL_STYLE_QUICK, const ListLoopType& loopType = LIST_PAUSE_AT_END) : GuiComponent(window),
+	IList(Window* window, const ScrollTierList& tierList = LIST_SCROLL_STYLE_QUICK, const ListLoopType& loopType = LIST_PAUSE_AT_END) : GuiComponent(window), 
 		mGradient(window), mTierList(tierList), mLoopType(loopType)
 	{
 		mCursor = 0;
@@ -87,21 +96,28 @@ public:
 		mScrollVelocity = 0;
 		mScrollTierAccumulator = 0;
 		mScrollCursorAccumulator = 0;
-
+		
 		mTitleOverlayOpacity = 0x00;
 		mTitleOverlayColor = 0xFFFFFF00;
 		mGradient.setResize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-		mGradient.setImage(ThemeData::getMenuTheme()->Background.fadePath); // ":/scroll_gradient.png");
+		mGradient.setImage(ThemeData::getMenuTheme()->Background.fadePath); // ":/scroll_gradient.png"
+		
 		mTitleOverlayFont = Font::get(FONT_SIZE_LARGE);
 	}
 
 	bool isScrolling() const
 	{
+		if (Settings::ScrollLoadMedias())
+			return false;
+
 		return (mScrollVelocity != 0 && mScrollTier > 0);
 	}
 
-	int getScrollingVelocity()
+	int getScrollingVelocity() 
 	{
+		if (Settings::ScrollLoadMedias())
+			return 0;
+
 		return mScrollVelocity;
 	}
 
@@ -111,8 +127,15 @@ public:
 		onCursorChanged(CURSOR_STOPPED);
 	}
 
-	// batocera
-	void setCursorIndex(int index, bool force = false)
+	virtual void onHide() override
+	{
+		GuiComponent::onHide();
+
+		if (mScrollVelocity != 0 && mScrollTier > 0)
+			stopScrolling();
+	}
+	
+	virtual void setCursorIndex(int index, bool force = false)
 	{
 		if (mCursor == index && !force)
 			return;
@@ -125,15 +148,13 @@ public:
 			onCursorChanged(CURSOR_STOPPED);
 		}
 	}
-
-	// batocera
-	int getCursorIndex()
+	
+	virtual int getCursorIndex()
 	{
 		return mCursor;
 	}
 
-
-	void clear()
+	virtual void clear()
 	{
 		mEntries.clear();
 		mCursor = 0;
@@ -176,6 +197,20 @@ public:
 		return false;
 	}
 
+	typename std::vector<Entry>::iterator findEntry(const UserData& obj)
+	{
+		for (auto it = mEntries.begin(); it != mEntries.end(); it++)
+			if ((*it).object == obj)
+				return it;
+
+		return mEntries.end();
+	}
+
+	typename std::vector<Entry>::iterator end()
+	{
+		return mEntries.end();
+	}
+
 	// entry management
 	void add(const Entry& e)
 	{
@@ -203,38 +238,54 @@ public:
 		std::vector<UserData> objects;
 		for (auto it = mEntries.begin(); it != mEntries.end(); it++)
 			objects.push_back((*it).object);
-
+		
 		return objects;
+	}
+
+	void moveSelectionBy(int count)
+	{
+		listInput(count);
 	}
 
 protected:
 	void remove(typename std::vector<Entry>::const_iterator& it)
 	{
-		if(mCursor > 0 && it - mEntries.cbegin() <= mCursor)
-		{
-			mCursor--;
-			onCursorChanged(CURSOR_STOPPED);
-		}
+		int index = it - mEntries.cbegin();
 
 		mEntries.erase(it);
+
+		if (mEntries.size() > 0 && (index <= mCursor || mCursor >= mEntries.size()))
+		{
+			if (index < mCursor || mCursor >= mEntries.size())
+				mCursor--;
+
+			onCursorChanged(CURSOR_STOPPED);
+		}
 	}
 
 
 	bool listInput(int velocity) // a velocity of 0 = stop scrolling
 	{
-		PowerSaver::setState(velocity == 0);
+		PowerSaver::lock(velocity == 0);
+
+		bool sendCursorChanged = false;
 
 		// generate an onCursorChanged event in the stopped state when the user lets go of the key
-		if(velocity == 0 && mScrollVelocity != 0)
-			onCursorChanged(CURSOR_STOPPED);
+		if (velocity == 0 && mScrollVelocity != 0)
+			sendCursorChanged = true; // onCursorChanged(CURSOR_STOPPED);
 
 		mScrollVelocity = velocity;
 		mScrollTier = 0;
 		mScrollTierAccumulator = 0;
 		mScrollCursorAccumulator = 0;
-
+		
 		int prevCursor = mCursor;
-		scroll(mScrollVelocity);
+
+		if (sendCursorChanged)
+			onCursorChanged(CURSOR_STOPPED);
+		else
+			scroll(mScrollVelocity);
+
 		return (prevCursor != mCursor);
 	}
 
@@ -286,27 +337,32 @@ protected:
 		// const std::string text = getSelectedName().size() >= 2 ? getSelectedName().substr(0, 2) : "??";
 		
 		const std::string source = getSelectedName();
+
 		std::string text;
+
 		int count = 0;
 		size_t i = 0;
 		while (i < source.length())
 		{
 			int unicode = Utils::String::chars2Unicode(source, i); // advances i
 			text += Utils::String::unicode2Chars(unicode);
+
 			//  three+ byte character
 			if (unicode >= 0x800)
 				break;
+
 			count++;
 			if (count == 2)
 				break;
 		}
+
 		if (text.empty())
 			text = "??";
 
 		Vector2f off = mTitleOverlayFont->sizeText(text);
 		off[0] = (Renderer::getScreenWidth() - off.x()) * 0.5f;
 		off[1] = (Renderer::getScreenHeight() - off.y()) * 0.5f;
-
+		
 		Transform4x4f identTrans = Transform4x4f::Identity();
 
 		mGradient.setOpacity(mTitleOverlayOpacity);
@@ -356,7 +412,13 @@ protected:
 			onScroll(absAmt);
 
 		mCursor = cursor;
-		onCursorChanged((mScrollTier > 0) ? CURSOR_SCROLLING : CURSOR_STOPPED);
+
+		LOG(LogDebug) << "onCursorChanged >> " << mScrollTier;
+
+		if (Settings::ScrollLoadMedias())
+			onCursorChanged(CURSOR_STOPPED);
+		else
+			onCursorChanged((mScrollTier > 0) ? CURSOR_SCROLLING : CURSOR_STOPPED);
 	}
 
 

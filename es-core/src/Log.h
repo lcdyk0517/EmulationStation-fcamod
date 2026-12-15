@@ -1,47 +1,56 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_LOG_H
 #define ES_CORE_LOG_H
 
 #include <sstream>
 #include <exception>
+#include <atomic>
 
-#define LOG(level) if(!Log::Enabled() || level > Log::getReportingLevel()) ; else Log().get(level)
+#define LOG(level) if(!Log::enabled() || level > Log::getReportingLevel()) ; else Log(level).stream()
 
-#define TRYCATCH(m, x) try { x; } \
+#define TRYCATCH(m, x) { try { x; } \
 catch (const std::exception& e) { LOG(LogError) << m << " Exception " << e.what(); Log::flush(); throw e; } \
-catch (...) { LOG(LogError) << m << " Unknown Exception occured"; Log::flush(); throw; }
+catch (...) { LOG(LogError) << m << " Unknown Exception occured"; Log::flush(); throw; } }
 
 enum LogLevel { LogError, LogWarning, LogInfo, LogDebug };
 
 class Log
 {
 public:
-	//Log();
-	~Log();
-	std::ostringstream& get(LogLevel level = LogInfo);
+	static LogLevel getReportingLevel() { return mReportingLevel; }
+	static bool     enabled() { return mEnabled; }
 
-	static LogLevel getReportingLevel();
-	static void setReportingLevel(LogLevel level);
-	static void setupReportingLevel();
-
-	static std::string getLogPath();
-
+	static void init(const std::string& name = "es_log");
 	static void flush();
-	static void init();
 	static void close();
 
-	static inline bool Enabled() { return file != NULL; }
+private:
+	static LogLevel mReportingLevel;
+	static bool     mEnabled;
 
-protected:
-	std::ostringstream os;
-	static FILE* file;
+public:
+	Log(LogLevel level);
+	~Log();
+
+	std::ostringstream& stream();
+
+	Log(const Log&) = delete;
+	Log& operator=(const Log&) = delete;
+
+protected:	
+	LogLevel		    mLevel;
+};
+
+class StopWatch
+{
+public:
+	StopWatch(const std::string& elapsedMillisecondsMessage, LogLevel level = LogDebug);
+	~StopWatch();
 
 private:
-	static LogLevel reportingLevel;
-	static bool dirty;
-
-	LogLevel messageLevel;
+	std::string mMessage;
+	LogLevel    mLevel;
+	int         mStartTicks;	
 };
 
 #endif // ES_CORE_LOG_H

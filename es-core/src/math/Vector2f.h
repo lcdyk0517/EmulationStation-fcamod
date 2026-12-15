@@ -2,9 +2,9 @@
 #ifndef ES_CORE_MATH_VECTOR2F_H
 #define ES_CORE_MATH_VECTOR2F_H
 
-#include <string>
 #include "math/Misc.h"
 #include <assert.h>
+#include <string>
 
 class Vector3f;
 class Vector4f;
@@ -12,10 +12,8 @@ class Vector4f;
 class Vector2f
 {
 public:
-	static const Vector2f parseString(const std::string& _input);
-	const std::string toString();
+	Vector2f() { mX = 0; mY = 0; }
 
-	         Vector2f()                                                                                { }
 	         Vector2f(const float _f)                 : mX(_f),                 mY(_f)                 { }
 	         Vector2f(const float _x, const float _y) : mX(_x),                 mY(_y)                 { }
 	explicit Vector2f(const Vector3f& _v)             : mX(((Vector2f&)_v).mX), mY(((Vector2f&)_v).mY) { }
@@ -61,8 +59,10 @@ public:
 	static const Vector2f UnitX() { return { 1, 0 }; }
 	static const Vector2f UnitY() { return { 0, 1 }; }
 
-	inline bool empty() { return mX == 0.0 && mY == 0.0; }
+	static const Vector2f parseString(const std::string& _input);
+	const std::string toString();
 
+	inline bool empty() { return mX == 0.0 && mY == 0.0; }
 private:
 
 	float mX;

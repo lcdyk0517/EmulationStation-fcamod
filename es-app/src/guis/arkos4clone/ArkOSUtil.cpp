@@ -50,3 +50,18 @@ std::string getSystemName()
 }
 
 }
+
+std::string getShOutput(const std::string& mStr)
+{
+    std::string result;
+    FILE* pipe = popen(mStr.c_str(), "r");
+    if (pipe == nullptr)
+        return result;
+    char buffer[256];
+    while (fgets(buffer, sizeof(buffer), pipe) != NULL)
+        result += buffer;
+    pclose(pipe);
+    while (!result.empty() && (result.back() == '\n' || result.back() == '\r'))
+        result.pop_back();
+    return result;
+}

@@ -1,10 +1,22 @@
-#include <string>
 #include "resources/Font.h"
 
-#include "renderers/Renderer.h" 
+#include "renderers/Renderer.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 #include "Log.h"
+#include "math/Misc.h"
+#include "LocaleES.h"
+
+#include "ResourceManager.h"
+#include "TextureResource.h"
+#include "Settings.h"
+#include "ImageIO.h"
+#include <algorithm>
+#include "math/Transform4x4f.h"
+
+#ifdef HAVE_FRIBIDI
+#include <fribidi.h>
+#endif
 
 #ifdef WIN32
 #include <Windows.h>
@@ -15,14 +27,15 @@ FT_Library Font::sLibrary = NULL;
 int Font::getSize() const { return mSize; }
 
 std::map< std::pair<std::string, int>, std::weak_ptr<Font> > Font::sFontMap;
+static std::map<unsigned int, std::string> substituableChars;
 
 Font::FontFace::FontFace(ResourceData&& d, int size) : data(d)
 {
 	int err = FT_New_Memory_Face(sLibrary, data.ptr.get(), (FT_Long)data.length, 0, &face);
-	assert(!err);
-	
-	if(!err)
+	if (!err)
 		FT_Set_Pixel_Sizes(face, 0, size);
+	else
+		face = nullptr;
 }
 
 Font::FontFace::~FontFace()
@@ -33,7 +46,9 @@ Font::FontFace::~FontFace()
 
 void Font::initLibrary()
 {
-	assert(sLibrary == NULL);
+	if (sLibrary != nullptr)
+		return;
+
 	if(FT_Init_FreeType(&sLibrary))
 	{
 		sLibrary = NULL;
@@ -41,11 +56,12 @@ void Font::initLibrary()
 	}
 }
 
-size_t Font::getMemUsage() const
+size_t Font::getMemoryUsage() const
 {
 	size_t memUsage = 0;
-	for(auto it = mTextures.cbegin(); it != mTextures.cend(); it++)
-		memUsage += it->textureSize.x() * it->textureSize.y() * 4;
+	
+	for(auto tex : mTextures)
+		memUsage += (tex->textureId != 0 ? tex->textureSize.x() * tex->textureSize.y() * 4 : 0);
 
 	for(auto it = mFaceCache.cbegin(); it != mFaceCache.cend(); it++)
 		memUsage += it->second->data.length;
@@ -53,7 +69,7 @@ size_t Font::getMemUsage() const
 	return memUsage;
 }
 
-size_t Font::getTotalMemUsage()
+size_t Font::getTotalMemoryUsage()
 {
 	size_t total = 0;
 
@@ -66,71 +82,78 @@ size_t Font::getTotalMemUsage()
 			continue;
 		}
 
-		total += it->second.lock()->getMemUsage();
+		total += it->second.lock()->getMemoryUsage();
 		it++;
 	}
 
 	return total;
 }
 
-Font::Font(int size, const std::string& path) : mSize(size), mPath(path)
+Font::Font(int size, const std::string& path, bool menuScaling) : mSize(size), mPath(path)
 {
 	mSize = size;
-	
-	if (Renderer::isSmallScreen())
-	{
-		float sz = Math::min(Renderer::getScreenWidth(), Renderer::getScreenHeight());
-		if (sz >= 720) // RGB30 720x720
-			mSize = size * 1.11;
-		else if (sz >= 320) // ODROID 480x320;
-			mSize = size * 1.31;
-		else // GPI 320x240
-			mSize = size * 1.5;
-	}
+	//if(mSize > 160) mSize = 160; // maximize the font size while it is causing issues on linux
 
-	assert(mSize > 0);	
+	// GPI
+	float scale = menuScaling ? Renderer::ScreenSettings::menuFontScale() : Renderer::ScreenSettings::fontScale();
+	if (scale > 0.0f && scale != 1.0f)
+		mSize = size * scale;
+
+	if (mSize == 0)
+		mSize = 2;
 
 	mLoaded = true;
 	mMaxGlyphHeight = 0;
 
-	if (!sLibrary)
+	if(!sLibrary)
 		initLibrary();
 
 	for (unsigned int i = 0; i < 255; i++)
 		mGlyphCacheArray[i] = NULL;
 
-	// always initialize ASCII characters
+	// Determine maximum ASCII glyph height without creating textures.
 	for (unsigned int i = 32; i < 128; i++)
-		getGlyph(i);
+	{
+		FT_Face face = getFaceForChar(i);
+		if (face && !FT_Load_Char(face, i, FT_LOAD_RENDER))
+			mMaxGlyphHeight = std::max(mMaxGlyphHeight, static_cast<int>(face->glyph->bitmap.rows));
+	}
 
-	// getGlyph(61446);
-	
 	clearFaceCache();
 }
 
 Font::~Font()
 {
-	for (auto it = mGlyphMap.cbegin(); it != mGlyphMap.cend(); it++)
-		delete it->second;
-
 	unload();
+
+	for (auto tex : mTextures)
+		delete tex;
+
+	mTextures.clear();
 }
 
 void Font::reload()
 {
 	if (mLoaded)
 		return;
-
+	
+	Renderer::bindTexture(0);
 	rebuildTextures();
+	clearFaceCache();
+	Renderer::bindTexture(0);
+
 	mLoaded = true;
 }
 
 bool Font::unload()
 {
 	if (mLoaded)
-	{
-		unloadTextures();
+	{		
+		for (auto tex : mTextures)
+			tex->deinitTexture();
+
 		clearFaceCache();
+
 		mLoaded = false;
 		return true;
 	}
@@ -138,11 +161,14 @@ bool Font::unload()
 	return false;
 }
 
-std::shared_ptr<Font> Font::get(int size, const std::string& path)
+std::shared_ptr<Font> Font::get(int size, const std::string& path, bool menuScaling)
 {
 	const std::string canonicalPath = Utils::FileSystem::getCanonicalPath(path);
 
-	std::pair<std::string, int> def(canonicalPath.empty() ? getDefaultPath() : canonicalPath, size);
+	float scale = menuScaling ? Renderer::ScreenSettings::menuFontScale() : Renderer::ScreenSettings::fontScale();
+	int scaledSize = size * scale;
+
+	std::pair<std::string, int> def(canonicalPath.empty() ? getDefaultPath() : canonicalPath, scaledSize);
 	auto foundFont = sFontMap.find(def);
 	if(foundFont != sFontMap.cend())
 	{
@@ -150,24 +176,16 @@ std::shared_ptr<Font> Font::get(int size, const std::string& path)
 			return foundFont->second.lock();
 	}
 
-	std::shared_ptr<Font> font = std::shared_ptr<Font>(new Font(def.second, def.first));
+	std::shared_ptr<Font> font = std::shared_ptr<Font>(new Font(size, def.first, menuScaling));
 	sFontMap[def] = std::weak_ptr<Font>(font);
 	ResourceManager::getInstance()->addReloadable(font);
 	return font;
 }
 
-void Font::unloadTextures()
-{
-	for(auto it = mTextures.begin(); it != mTextures.end(); it++)
-	{
-		it->deinitTexture();
-	}
-}
-
 Font::FontTexture::FontTexture()
 {
 	textureId = 0;
-	textureSize = Vector2i(2048, 512);
+	textureSize = Vector2i::Zero();
 	writePos = Vector2i::Zero();
 	rowHeight = 0;
 }
@@ -179,11 +197,10 @@ Font::FontTexture::~FontTexture()
 
 bool Font::FontTexture::findEmpty(const Vector2i& size, Vector2i& cursor_out)
 {
-	if (size.x() >= textureSize.x() || size.y() >= textureSize.y())
+	if(size.x() >= textureSize.x() || size.y() >= textureSize.y())
 		return false;
 
-	if(writePos.x() + size.x() >= textureSize.x() &&
-		writePos.y() + rowHeight + size.y() + 1 < textureSize.y())
+	if(writePos.x() + size.x() >= textureSize.x() && writePos.y() + rowHeight + size.y() + 1 < textureSize.y())
 	{
 		// row full, but it should fit on the next row
 		// move cursor to next row
@@ -191,8 +208,7 @@ bool Font::FontTexture::findEmpty(const Vector2i& size, Vector2i& cursor_out)
 		rowHeight = 0;
 	}
 
-	if(writePos.x() + size.x() >= textureSize.x() ||
-		writePos.y() + size.y() >= textureSize.y())
+	if(writePos.x() + size.x() >= textureSize.x() || writePos.y() + size.y() >= textureSize.y())
 	{
 		// nope, still won't fit
 		return false;
@@ -209,8 +225,12 @@ bool Font::FontTexture::findEmpty(const Vector2i& size, Vector2i& cursor_out)
 
 void Font::FontTexture::initTexture()
 {
-	assert(textureId == 0);
-	textureId = Renderer::createTexture(Renderer::Texture::ALPHA, false, false, textureSize.x(), textureSize.y(), nullptr);
+	if (textureId == 0)
+	{
+		textureId = Renderer::createTexture(Renderer::Texture::ALPHA, true, false, textureSize.x(), textureSize.y(), nullptr);
+		if (textureId == 0)
+			LOG(LogError) << "FontTexture::initTexture() failed to create texture " << textureSize.x() << "x" << textureSize.y();
+	}
 }
 
 void Font::FontTexture::deinitTexture()
@@ -227,82 +247,62 @@ void Font::getTextureForNewGlyph(const Vector2i& glyphSize, FontTexture*& tex_ou
 	if(mTextures.size())
 	{
 		// check if the most recent texture has space
-		tex_out = &mTextures.back();
+		tex_out = mTextures.back();
 
 		// will this one work?
 		if(tex_out->findEmpty(glyphSize, cursor_out))
 			return; // yes
+
+		LOG(LogDebug) << "Glyph texture cache full, creating a new texture cache for " << Utils::FileSystem::getFileName(mPath) << " " << mSize << "pt";
 	}
 
 	// current textures are full,
 	// make a new one
-	mTextures.push_back(FontTexture());
-	tex_out = &mTextures.back();
-	tex_out->initTexture();
+	FontTexture* tex = new FontTexture();
+
+	int atlasSize = Math::min(1024, Math::max(mSize * 6, Math::max(glyphSize.x(), glyphSize.y()) + 2));
+
+	tex->textureSize = Vector2i(atlasSize, atlasSize);
+	tex->initTexture();
+
+	tex_out = tex;
+
+	mTextures.push_back(tex);
 	
 	bool ok = tex_out->findEmpty(glyphSize, cursor_out);
 	if(!ok)
 	{
 		LOG(LogError) << "Glyph too big to fit on a new texture (glyph size > " << tex_out->textureSize.x() << ", " << tex_out->textureSize.y() << ")!";
+		delete tex;
+		mTextures.pop_back();
 		tex_out = NULL;
 	}
 }
 
 std::vector<std::string> getFallbackFontPaths()
 {
-#ifdef WIN32
-	// Windows
-
-	// get this system's equivalent of "C:\Windows" (might be on a different drive or in a different folder)
-	// so we can check the Fonts subdirectory for fallback fonts
-	TCHAR winDir[MAX_PATH];
-	GetWindowsDirectory(winDir, MAX_PATH);
-	std::string fontDir = winDir;
-	fontDir += "\\Fonts\\";
-
-	const char* fontNames[] = {
-		":/glyphs.ttf",   // latin		
-		":/DroidSansFallbackFull.ttf",// japanese, chinese, present on Debian
-		":/NanumMyeongjo.ttf" // korean font
-		"arial.ttf",   // latin		
-	};
-
-	//prepend to font file names
-	std::vector<std::string> fontPaths;
-	fontPaths.reserve(sizeof(fontNames) / sizeof(fontNames[0]));
-
-	for(unsigned int i = 0; i < sizeof(fontNames) / sizeof(fontNames[0]); i++)
+	std::vector<std::string> fallbackFonts = 
 	{
-		std::string path = Utils::String::startsWith(fontNames[i], ":/") ? fontNames[i] : fontDir + fontNames[i];
-		if (ResourceManager::getInstance()->fileExists(path))
-			fontPaths.push_back(path);
-	}
-
-	fontPaths.shrink_to_fit();
-	return fontPaths;
-
-#else
-	// Linux
-
-	const char* paths[] = { 
 		":/fontawesome-webfont.ttf",
-		"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf", // japanese, chinese, present on Debian
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		":/fallback.ttf" // fallback font of your language
+		":/DroidSansFallbackFull.ttf",// japanese, chinese, present on Debian
+		":/PyeojinGothic-Medium.ttf", // korean font		
+		":/Vazirmatn-Regular.ttf", // arabic
+		":/Rubik-Regular.ttf" // hebrew (https://fontmeme.com/polices/police-rubik-hebrew public domain)
 	};
 
-	std::vector<std::string> fontPaths;
-	for(unsigned int i = 0; i < sizeof(paths) / sizeof(paths[0]); i++)
-	{
-		if(ResourceManager::getInstance()->fileExists(paths[i]))
-			fontPaths.push_back(paths[i]);
-	}
+	std::vector<std::string> paths;
 
-	fontPaths.shrink_to_fit();
-	return fontPaths;
+	for (auto font : fallbackFonts)
+		if (ResourceManager::getInstance()->fileExists(font))
+			paths.push_back(font);
 
-#endif
+	paths.shrink_to_fit();
+	return paths;
 }
+
+#if defined(WIN32) || defined(X86) || defined(X86_64)
+static std::map<std::string, ResourceData> globalTTFCache;
+#endif
 
 FT_Face Font::getFaceForChar(unsigned int id)
 {
@@ -312,13 +312,30 @@ FT_Face Font::getFaceForChar(unsigned int id)
 	for(unsigned int i = 0; i < fallbackFonts.size() + 1; i++)
 	{
 		auto fit = mFaceCache.find(i);
-		if (fit == mFaceCache.cend()) // doesn't exist yet
-		{		
+
+		if(fit == mFaceCache.cend()) // doesn't exist yet
+		{
 			// i == 0 -> mPath
 			// otherwise, take from fallbackFonts
 			const std::string& path = (i == 0 ? mPath : fallbackFonts.at(i - 1));
-			ResourceData data = ResourceManager::getInstance()->getFileData(path);			
-			mFaceCache[i] = std::unique_ptr<FontFace>(new FontFace(std::move(data), i == 1 && mMaxGlyphHeight > 0 ? mMaxGlyphHeight : mSize)); // Reduce size of gyphs ????
+
+#if defined(WIN32) || defined(X86) || defined(X86_64)
+			auto itCache = globalTTFCache.find(path);
+			if (itCache == globalTTFCache.cend())
+			{
+				ResourceData dataX = ResourceManager::getInstance()->getFileData(path);
+				globalTTFCache.insert(std::pair<std::string, ResourceData>(path, dataX));
+				itCache = globalTTFCache.find(path);
+			}
+						
+			if (itCache == globalTTFCache.cend())
+				continue;
+
+			mFaceCache[i] = std::unique_ptr<FontFace>(new FontFace(std::move(itCache->second), mSize));
+#else
+			ResourceData data = ResourceManager::getInstance()->getFileData(path);
+			mFaceCache[i] = std::unique_ptr<FontFace>(new FontFace(std::move(data), mSize));
+#endif
 			fit = mFaceCache.find(i);
 		}
 
@@ -327,7 +344,7 @@ FT_Face Font::getFaceForChar(unsigned int id)
 		if (i == 2 && Utils::String::isKorean(id))
 			continue;
 
-		if (FT_Get_Char_Index(fit->second->face, id) != 0)
+		if(FT_Get_Char_Index(fit->second->face, id) != 0)
 			return fit->second->face;
 	}
 
@@ -344,8 +361,8 @@ Font::Glyph* Font::getGlyph(unsigned int id)
 {
 	if (id < 255)
 	{
-		// FCA ptimisation : array is always really fastest than a map
-		// When computing long descriptions, it can come here size*2 times per frame
+		// FCA Optimisation : array is faster than a map
+		// When computing & displaying long descriptions in gamelist views, it can come here textsize*2 times per frame
 		Glyph* fastCache = mGlyphCacheArray[id];
 		if (fastCache != NULL)
 			return fastCache;
@@ -368,7 +385,7 @@ Font::Glyph* Font::getGlyph(unsigned int id)
 
 	FT_GlyphSlot g = face->glyph;
 
-	if (FT_Load_Char(face, id, FT_LOAD_RENDER))
+	if(FT_Load_Char(face, id, FT_LOAD_RENDER))
 	{
 		LOG(LogError) << "Could not find glyph for character " << id << " for font " << mPath << ", size " << mSize << "!";
 		return NULL;
@@ -391,23 +408,23 @@ Font::Glyph* Font::getGlyph(unsigned int id)
 	Glyph* pGlyph = new Glyph();
 	
 	pGlyph->texture = tex;
-	pGlyph->texPos = Vector2f(cursor.x() / (float)tex->textureSize.x(), cursor.y() / (float)tex->textureSize.y());
-	pGlyph->texSize = Vector2f(glyphSize.x() / (float)tex->textureSize.x(), glyphSize.y() / (float)tex->textureSize.y());	
+	pGlyph->texPos = Vector2f((float)cursor.x() / (float)tex->textureSize.x(), (float)cursor.y() / (float)tex->textureSize.y());
+	pGlyph->texSize = Vector2f((float)glyphSize.x() / (float)tex->textureSize.x(), (float)glyphSize.y() / (float)tex->textureSize.y());
 	pGlyph->advance = Vector2f((float)g->metrics.horiAdvance / 64.0f, (float)g->metrics.vertAdvance / 64.0f);
-	pGlyph->bearing = Vector2f((float)g->metrics.horiBearingX / 64.0f, (float)g->metrics.horiBearingY / 64.0f);
+	pGlyph->bearing = Vector2f((float)g->metrics.horiBearingX / 64.0f, (float)g->metrics.horiBearingY / 64.0f);	
+	pGlyph->cursor = cursor;
+	pGlyph->glyphSize = glyphSize;
 
 	// upload glyph bitmap to texture
-	Renderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, cursor.x(), cursor.y(), glyphSize.x(), glyphSize.y(), g->bitmap.buffer);
-
-	// update max glyph height
-	if (id != 61446 && glyphSize.y() > mMaxGlyphHeight)
-		mMaxGlyphHeight = glyphSize.y();
+	if (glyphSize.x() > 0 && glyphSize.y() > 0)
+		Renderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, cursor.x(), cursor.y(), glyphSize.x(), glyphSize.y(), g->bitmap.buffer);
 
 	mGlyphMap[id] = pGlyph;
 
 	if (id < 255)
 		mGlyphCacheArray[id] = pGlyph;
 
+	// done
 	return pGlyph;
 }
 
@@ -415,8 +432,8 @@ Font::Glyph* Font::getGlyph(unsigned int id)
 void Font::rebuildTextures()
 {
 	// recreate OpenGL textures
-	for(auto it = mTextures.begin(); it != mTextures.end(); it++)
-		it->initTexture();
+	for(auto tex : mTextures)
+		tex->initTexture();
 
 	// reupload the texture data
 	for(auto it = mGlyphMap.cbegin(); it != mGlyphMap.cend(); it++)
@@ -427,21 +444,81 @@ void Font::rebuildTextures()
 		// load the glyph bitmap through FT
 		FT_Load_Char(face, it->first, FT_LOAD_RENDER);
 
-		FontTexture* tex = it->second->texture;
-		
-		// find the position/size
-		Vector2i cursor((int)(it->second->texPos.x() * tex->textureSize.x()), (int)(it->second->texPos.y() * tex->textureSize.y()));
-		Vector2i glyphSize((int)(it->second->texSize.x() * tex->textureSize.x()), (int)(it->second->texSize.y() * tex->textureSize.y()));
+		Glyph* glyph = it->second;
 		
 		// upload to texture
-		Renderer::updateTexture(tex->textureId, Renderer::Texture::ALPHA, cursor.x(), cursor.y(), glyphSize.x(), glyphSize.y(), glyphSlot->bitmap.buffer);
+		Renderer::updateTexture(glyph->texture->textureId, Renderer::Texture::ALPHA,
+			glyph->cursor.x(), glyph->cursor.y(),
+			glyph->glyphSize.x(), glyph->glyphSize.y(),
+			glyphSlot->bitmap.buffer);
 	}
-
-	// the faces opened to re-render the glyphs are not needed any more
-	clearFaceCache();
 }
 
-void Font::renderTextCache(TextCache* cache)
+void Font::renderSingleGlow(TextCache* cache, const Transform4x4f& parentTrans, float x, float y, bool verticesChanged)
+{
+	Transform4x4f trans = parentTrans;
+	trans.translate(x, y);
+	trans.round();
+	Renderer::setMatrix(trans);
+	renderTextCache(cache, verticesChanged);
+}
+
+void Font::renderTextCacheEx(TextCache* cache, const Transform4x4f& parentTrans, unsigned int mGlowSize, unsigned int mGlowColor, Vector2f& mGlowOffset, unsigned char mOpacity)
+{
+	if ((mGlowColor & 0x000000FF) != 0 && mGlowSize > 0)
+	{
+		Transform4x4f glowTrans = parentTrans;
+		glowTrans.translate(mGlowOffset.x(), mGlowOffset.y());
+		glowTrans.round();
+		Renderer::setMatrix(glowTrans);
+
+		auto copy = cache->vertexLists;
+
+		cache->setRenderingGlow(true);
+
+		if (mGlowSize == 1 && mGlowOffset == Vector2f::Zero())
+		{
+			int a = Math::min(0xFF, (mGlowColor & 0xFF) * 2);
+			cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)(a * (mOpacity / 255.0)));
+
+			renderSingleGlow(cache, glowTrans, 1, 0);
+			renderSingleGlow(cache, glowTrans, 0, 1, false);
+			renderSingleGlow(cache, glowTrans, -1, 0, false);
+			renderSingleGlow(cache, glowTrans, 0, -1, false);
+		}
+		else
+		{
+			cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)((mGlowColor & 0xFF) * (mOpacity / 255.0)));
+
+			int x = -mGlowSize;
+			int y = -mGlowSize;
+
+			renderSingleGlow(cache, glowTrans, x, y);
+
+			for (int i = 0; i < 2 * mGlowSize; i++)
+				renderSingleGlow(cache, glowTrans, ++x, y, false);
+
+			for (int i = 0; i < 2 * mGlowSize; i++)
+				renderSingleGlow(cache, glowTrans, x, ++y, false);
+
+			for (int i = 0; i < 2 * mGlowSize; i++)
+				renderSingleGlow(cache, glowTrans, --x, y, false);
+
+			for (int i = 0; i < 2 * mGlowSize; i++)
+				renderSingleGlow(cache, glowTrans, x, --y, false);
+		}
+
+		cache->setRenderingGlow(false);
+		cache->vertexLists = copy;
+	}
+
+	auto trans = parentTrans;
+	trans.round();
+	Renderer::setMatrix(trans);
+	renderTextCache(cache);
+}
+
+void Font::renderTextCache(TextCache* cache, bool verticesChanged)
 {
 	if(cache == NULL)
 	{
@@ -449,14 +526,44 @@ void Font::renderTextCache(TextCache* cache)
 		return;
 	}
 
-	for(auto it = cache->vertexLists.cbegin(); it != cache->vertexLists.cend(); it++)
-	{
-		if (*it->textureIdPtr == 0)
+	int tex = -1;
+
+	for(auto& vertex : cache->vertexLists)
+	{		
+		if (vertex.textureIdPtr == nullptr)
 			continue;
 		
-		Renderer::bindTexture(*it->textureIdPtr);
-		Renderer::drawTriangleStrips(&it->verts[0], it->verts.size());
-		Renderer::bindTexture(0);		
+		if (tex != *vertex.textureIdPtr)
+		{
+			tex = *vertex.textureIdPtr;
+			Renderer::bindTexture(tex);			
+		}
+
+		if (tex != 0)
+		{
+			vertex.verts[0].customShader = cache->customShader.path.empty() ? nullptr : &cache->customShader;
+			Renderer::drawTriangleStrips(&vertex.verts[0], vertex.verts.size(), Renderer::Blend::SRC_ALPHA, Renderer::Blend::ONE_MINUS_SRC_ALPHA, cache->vertexLists.size() > 1 || verticesChanged);
+			vertex.verts[0].customShader = nullptr;
+		}
+	}
+
+	if (cache->renderingGlow || !verticesChanged)
+		return;
+
+	for (auto sub : cache->imageSubstitutes)
+	{
+		if (sub.texture && sub.texture->bind())
+		{
+			if (Settings::DebugImage())
+				Renderer::drawRect(
+					sub.vertex[0].pos.x(), 
+					sub.vertex[0].pos.y(), 
+					sub.vertex[3].pos.x() - sub.vertex[0].pos.x(),
+					sub.vertex[3].pos.x() - sub.vertex[0].pos.x(), 
+					0xFF000033, 0xFF000033);
+
+			Renderer::drawTriangleStrips(&sub.vertex[0], 4);
+		}
 	}
 }
 
@@ -470,7 +577,8 @@ void Font::renderGradientTextCache(TextCache* cache, unsigned int colorTop, unsi
 
 	for (auto it = cache->vertexLists.cbegin(); it != cache->vertexLists.cend(); it++)
 	{
-		assert(*it->textureIdPtr != 0);
+		if (*it->textureIdPtr == 0)
+			continue;
 
 		std::vector<Renderer::Vertex> vxs;
 		vxs.resize(it->verts.size());
@@ -510,13 +618,122 @@ void Font::renderGradientTextCache(TextCache* cache, unsigned int colorTop, unsi
 		}
 
 		Renderer::bindTexture(*it->textureIdPtr);
-		Renderer::drawTriangleStrips(&vxs[0], vxs.size());
-		Renderer::bindTexture(0);
+		Renderer::drawTriangleStrips(&vxs[0], vxs.size());		
 	}
 }
 
+bool isBidiChar(char c)
+{
+    return (c & 0xE0) == 0xC0 && (c & 0x10) == 0x10;
+}
 
-Vector2f Font::sizeText(std::string text, float lineSpacing)
+std::string Font::processRTLText(const std::string& text)
+{
+#ifdef HAVE_FRIBIDI
+    if (text.empty()) return text;
+
+    std::vector<std::string> lines = Utils::String::split(text, '\n', false);
+    std::string result;
+
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        const std::string& line = lines[i];
+
+        if (!line.empty())
+        {
+            size_t len = line.length();
+
+            // 1. Convert UTF-8 to UTF-32 for FriBidi
+            std::vector<FriBidiChar> unicode_in(len + 1);
+            std::vector<FriBidiChar> unicode_out(len + 1);
+            int ulen = fribidi_charset_to_unicode(FRIBIDI_CHAR_SET_UTF8, line.c_str(), len, unicode_in.data());
+
+            // 2. Apply FriBidi for shaping + reorganisation BiDi
+            FriBidiParType base_dir = FRIBIDI_PAR_ON; // auto dectect, to apply ponctuation depending on the language
+            fribidi_boolean ok = fribidi_log2vis(unicode_in.data(), ulen, &base_dir, unicode_out.data(), nullptr, nullptr, nullptr);
+
+            if(ok)
+            {
+                // 3. Convert UTF-32 to UTF-8 for es
+                std::vector<char> utf8_out(len * 4 + 1);
+                int out_len = fribidi_unicode_to_charset(FRIBIDI_CHAR_SET_UTF8, unicode_out.data(), ulen, utf8_out.data());
+                result += std::string(utf8_out.data(), out_len);
+            }
+            else
+            {
+                result += line;
+            }
+        }
+
+        if (i < lines.size() - 1)
+            result += "\n";
+    }
+
+    return result;
+#else
+    return text;
+#endif
+}
+
+std::string tryFastBidi(const std::string& text)
+{
+    std::string ret = "";
+
+    size_t lastCursor = 0;
+    size_t i = 0;
+    while (i < text.length())
+    {
+        const char&  c = text[i];
+        
+        if ((c & 0xE0) == 0xC0)
+        {
+            if (isBidiChar(c))
+            {
+                ret.insert(lastCursor, text.substr(i + 1, 1));
+                ret.insert(lastCursor, text.substr(i, 1));
+                i += 2;
+            }
+            else
+            {
+                ret += text[i++];
+                ret += text[i++];
+                lastCursor = i;
+            }
+        }
+        else if ((c & 0xF0) == 0xE0)
+        {
+            ret += text[i++];
+            ret += text[i++];
+            ret += text[i++];
+            lastCursor = i;
+        }
+        else if ((c & 0xF8) == 0xF0)
+        {
+            ret += text[i++];
+            ret += text[i++];
+            ret += text[i++];
+            ret += text[i++];
+            lastCursor = i;
+        }
+        else
+        {
+            if (c == 32 && i + 1 < text.length() && isBidiChar(text[i + 1]) && i > 1 && isBidiChar(text[i - 2]))
+            {
+                ret.insert(lastCursor, text.substr(i, 1));
+                i++;
+            }
+            else
+            {
+                ret += text[i++];
+                lastCursor = i;
+            }
+        }
+    }
+
+    return ret;
+}
+
+Vector2f Font::sizeText(const std::string& text, float lineSpacing)
 {
 	float lineWidth = 0.0f;
 	float highestWidth = 0.0f;
@@ -529,6 +746,12 @@ Vector2f Font::sizeText(std::string text, float lineSpacing)
 	while(i < text.length())
 	{
 		unsigned int character = Utils::String::chars2Unicode(text, i); // advances i
+
+		if (substituableChars.find(character) != substituableChars.cend())
+		{
+			lineWidth += lineHeight;
+			continue;
+		}
 
 		if(character == '\n')
 		{
@@ -558,59 +781,75 @@ float Font::getHeight(float lineSpacing) const
 float Font::getLetterHeight()
 {
 	Glyph* glyph = getGlyph('S');
-	assert(glyph);
-	return glyph->texSize.y() * glyph->texture->textureSize.y();
+	if (glyph != nullptr)
+		return glyph->glyphSize.y();
+
+	return mSize;
 }
 
-//the worst algorithm ever written
-//breaks up a normal string with newlines to make it fit xLen
-std::string Font::wrapText(std::string text, float xLen)
+static inline bool isWhiteSpace(unsigned int c)
+{
+	return c == (unsigned int) ' ' || c == (unsigned int) '\n' || c == (unsigned int) '\t' || c == (unsigned int) '\v' || c == (unsigned int) '\f' || (unsigned int) c == '\r';
+}
+
+// Thanks eagle0wl'PR @ Retropie EmulationStation https://github.com/RetroPie/EmulationStation/pull/269/files
+// Breaks up a normal string with newlines to make it fit xLen
+std::string Font::wrapText(std::string text, float maxWidth)
 {
 	std::string out;
 
-	std::string line, word, temp;
-	size_t space;
+	int lastCursor = 0;
 
-	Vector2f textSize;
-
-	while(text.length() > 0) //while there's text or we still have text to render
+	while (text.length() > 0)  // find next cut-point
 	{
-		space = text.find_first_of(" \t\n");
-		if(space == std::string::npos)
-			space = text.length() - 1;
-
-		word = text.substr(0, space + 1);
-		text.erase(0, space + 1);
-
-		temp = line + word;
-
-		textSize = sizeText(temp);
-
-		// if the word will fit on the line, add it to our line, and continue
-		if(textSize.x() <= xLen)
+		size_t cursor = 0;
+		float lineWidth = 0.0f;
+		size_t lastWhiteSpace = 0;
+		while (lineWidth < maxWidth && cursor < text.length())
 		{
-			line = temp;
-			continue;
-		}else{
-			// the next word won't fit, so break here
-			out += line + '\n';
-			line = word;
+			lastCursor = cursor;
+			unsigned int c = Utils::String::chars2Unicode(text, cursor);
+
+			if (c == (unsigned int) '\n' || c == (unsigned int) '\r')
+				lineWidth = 0.0f;
+			else
+			{
+				Glyph* glyph = getGlyph(c);
+				if (glyph)
+					lineWidth += glyph->advance.x();
+			}
+						
+			if (isWhiteSpace(c))
+				lastWhiteSpace = cursor;			
+		}
+
+		if (cursor == text.length()) // arrived at end of text.
+		{
+			out += text;
+			text.erase();
+		}
+		else // need to cut at last whitespace or lacking that, the previous cursor.
+		{
+			size_t cut = (lastWhiteSpace != 0) ? lastWhiteSpace : lastCursor;
+			if (cut == 0)
+				break;
+
+			out += text.substr(0, cut) + "\n";
+			text.erase(0, cut);
+			lineWidth = 0.0f;
 		}
 	}
-
-	// whatever's left should fit
-	out += line;
 
 	return out;
 }
 
-Vector2f Font::sizeWrappedText(std::string text, float xLen, float lineSpacing)
+Vector2f Font::sizeWrappedText(const std::string& text, float xLen, float lineSpacing)
 {
-	text = wrapText(text, xLen);
-	return sizeText(text, lineSpacing);
+	auto wrapped = wrapText(text, xLen);
+	return sizeText(wrapped, lineSpacing);
 }
 
-Vector2f Font::getWrappedTextCursorOffset(std::string text, float xLen, size_t stop, float lineSpacing)
+Vector2f Font::getWrappedTextCursorOffset(const std::string& text, float xLen, size_t stop, float lineSpacing)
 {
 	std::string wrappedText = wrapText(text, xLen);
 
@@ -675,33 +914,163 @@ float Font::getNewlineStartOffset(const std::string& text, const unsigned int& c
 	}
 }
 
-TextCache* Font::buildTextCache(const std::string& text, Vector2f offset, unsigned int color, float xLen, Alignment alignment, float lineSpacing)
+TextCache* Font::buildTextCache(const std::string& _text, Vector2f offset, unsigned int color, float xLen, Alignment alignment, float lineSpacing)
 {
+#ifdef HAVE_FRIBIDI
+	std::string text = EsLocale::isRTL() ? processRTLText(_text) : _text;
+#else
+	std::string text = EsLocale::isRTL() ? tryFastBidi(_text) : _text;
+#endif
 	float x = offset[0] + (xLen != 0 ? getNewlineStartOffset(text, 0, xLen, alignment) : 0);
 	
-	float yTop = getGlyph('S')->bearing.y();
+	auto glyph = getGlyph('S');
+	float yTop = glyph ? glyph->bearing.y() : 35;
 	float yBot = getHeight(lineSpacing);
+	float yDecal = (yBot + yTop) / 2.0f;
 	float y = offset[1] + (yBot + yTop)/2.0f;
 
 	// vertices by texture
 	std::map< FontTexture*, std::vector<Renderer::Vertex> > vertMap;
 
+	std::map<int, int> tabStops;
+	int tabIndex = 0;
+
+	if (alignment == ALIGN_LEFT && text.find("\t") != std::string::npos)
+	{
+		for (auto line : Utils::String::split(text, '\n', true))
+		{
+			if (line.find("\t") == std::string::npos)
+				continue;
+
+			tabIndex = 0;
+			int curTab = 0;
+			int xpos = x;
+
+			size_t pos = 0;
+			while (pos < text.length())
+			{
+				unsigned int character = Utils::String::chars2Unicode(text, pos); // also advances cursor
+				if (character == 0 || character == '\r')
+					continue;
+
+				if (substituableChars.find(character) != substituableChars.cend())
+				{
+					x += yBot;
+					continue;
+				}
+
+				if (character == '\t')
+				{
+					auto it = tabStops.find(tabIndex);
+					if (it != tabStops.cend())
+						it->second = Math::max(it->second, xpos);
+					else
+						tabStops[tabIndex] = xpos;
+
+					curTab = xpos;
+					tabIndex++;
+				}
+
+				auto glyph = getGlyph(character);
+				if (glyph == NULL)
+					continue;
+
+				xpos += glyph->advance.x();
+			}
+		}
+	}
+
+	std::vector<TextImageSubstitute> imageSubstitutes;
+
+	bool inParenthesis = false;
+	bool inBlock = false;
+
+	tabIndex = 0;
 	size_t cursor = 0;
 	while(cursor < text.length())
 	{
 		unsigned int character = Utils::String::chars2Unicode(text, cursor); // also advances cursor
+
+		auto it = substituableChars.find(character);
+		if (it != substituableChars.cend() && ResourceManager::getInstance()->fileExists(it->second))
+		{
+			auto padding = (yTop / 4.0f);
+
+			//MaxSizeInfo mx(yBot - (2.0f * padding), yBot - (2.0f * padding));
+
+			TextImageSubstitute is;
+			is.texture = TextureResource::get(it->second, true, true, true, false, true/*, &mx*/);
+			if (is.texture != nullptr)
+			{
+				Renderer::Rect rect(
+					x,
+					y - yDecal + padding,
+					yBot - (2.0f * padding),
+					yBot - padding);
+
+				auto imgSize = is.texture->getPhysicalSize();
+				auto sz = ImageIO::adjustPictureSize(Vector2i(imgSize.x(), imgSize.y()), Vector2i(rect.w, rect.h));
+
+				Renderer::Rect rc(
+					rect.x + (rect.w / 2.0f) - (sz.x() / 2.0f), 
+					rect.y + (rect.h / 2.0f) - (sz.y() / 2.0f),
+					sz.x(),
+					sz.y());
+				
+				unsigned int vertexColor = Renderer::convertColor(0xFFFFFF00 | (color & 0xFF));
+				
+				is.vertex[0] = { { (float) rc.x			, (float) rc.y + rc.h }	, { 0.0f, 1.0f }, vertexColor };
+				is.vertex[1] = { { (float) rc.x			, (float) rc.y }		, { 0.0f, 0.0f }, vertexColor };
+				is.vertex[2] = { { (float) rc.x + rc.w  , (float) rc.y + rc.h }	, { 1.0f, 1.0f }, vertexColor };
+				is.vertex[3] = { { (float) rc.x + rc.w  , (float) rc.y }		, { 1.0f, 0.0f }, vertexColor };
+
+				imageSubstitutes.push_back(is);
+
+				x += yBot - (2.0f*padding);
+				continue;
+			}
+		}
+
 		Glyph* glyph;
 
 		// invalid character
-		if(character == 0)
+		if (character == 0)
+			continue;
+
+		if (character == '\r')
 			continue;
 
 		if(character == '\n')
 		{
+			tabIndex = 0;
 			y += getHeight(lineSpacing);
 			x = offset[0] + (xLen != 0 ? getNewlineStartOffset(text, (const unsigned int)cursor /* cursor is already advanced */, xLen, alignment) : 0);
 			continue;
 		}
+
+		if (character == '\t')
+		{
+			auto it = tabStops.find(tabIndex);
+			if (it != tabStops.cend())
+			{
+				x = it->second + Renderer::getScreenWidth() * 0.01f;
+				tabIndex++;
+				continue;
+			}
+
+			character = ' ';
+			tabIndex++;
+		}
+
+		if (character == '(')
+			inParenthesis = true;
+		else if (character == ')')
+			inParenthesis = false;
+
+		if (character == '[')
+			inBlock = true;
+		else if (character == ']')
+			inBlock = false;
 
 		glyph = getGlyph(character);
 		if(glyph == NULL)
@@ -712,18 +1081,24 @@ TextCache* Font::buildTextCache(const std::string& text, Vector2f offset, unsign
 		verts.resize(oldVertSize + 6);
 		Renderer::Vertex* vertices = verts.data() + oldVertSize;
 
-		const float        glyphStartX = x + glyph->bearing.x();
-		const Vector2i&    textureSize = glyph->texture->textureSize;
+		const float        glyphStartX    = x + glyph->bearing.x();
 		const unsigned int convertedColor = Renderer::convertColor(color);
 
 		vertices[1] = { { glyphStartX                                       , y - glyph->bearing.y()                                          }, { glyph->texPos.x(),                      glyph->texPos.y()                      }, convertedColor };
-		vertices[2] = { { glyphStartX                                       , y - glyph->bearing.y() + (glyph->texSize.y() * textureSize.y()) }, { glyph->texPos.x(),                      glyph->texPos.y() + glyph->texSize.y() }, convertedColor };
-		vertices[3] = { { glyphStartX + glyph->texSize.x() * textureSize.x(), y - glyph->bearing.y()                                          }, { glyph->texPos.x() + glyph->texSize.x(), glyph->texPos.y()                      }, convertedColor };
-		vertices[4] = { { glyphStartX + glyph->texSize.x() * textureSize.x(), y - glyph->bearing.y() + (glyph->texSize.y() * textureSize.y()) }, { glyph->texPos.x() + glyph->texSize.x(), glyph->texPos.y() + glyph->texSize.y() }, convertedColor };
+		vertices[2] = { { glyphStartX                                       , y - glyph->bearing.y() + (glyph->glyphSize.y())                 }, { glyph->texPos.x(),                      glyph->texPos.y() + glyph->texSize.y() }, convertedColor };
+		vertices[3] = { { glyphStartX + glyph->glyphSize.x()                , y - glyph->bearing.y()                                          }, { glyph->texPos.x() + glyph->texSize.x(), glyph->texPos.y()                      }, convertedColor };
+		vertices[4] = { { glyphStartX + glyph->glyphSize.x()                , y - glyph->bearing.y() + (glyph->glyphSize.y())                 }, { glyph->texPos.x() + glyph->texSize.x(), glyph->texPos.y() + glyph->texSize.y() }, convertedColor };
 
 		// round vertices
-		for(int i = 1; i < 5; ++i)
+		for (int i = 1; i < 5; ++i)
+		{
 			vertices[i].pos.round();
+
+			if (inParenthesis || inBlock || character == ']' || character == ')')
+				vertices[i].saturation = 0.0f;
+			else
+				vertices[i].saturation = 1.0f;
+		}
 
 		// make duplicates of first and last vertex so this can be rendered as a triangle strip
 		vertices[0] = vertices[1];
@@ -738,6 +1113,7 @@ TextCache* Font::buildTextCache(const std::string& text, Vector2f offset, unsign
 	TextCache* cache = new TextCache();
 	cache->vertexLists.resize(vertMap.size());
 	cache->metrics = { sizeText(text, lineSpacing) };
+	cache->imageSubstitutes = imageSubstitutes;
 
 	unsigned int i = 0;
 	for(auto it = vertMap.cbegin(); it != vertMap.cend(); it++)
@@ -759,38 +1135,128 @@ TextCache* Font::buildTextCache(const std::string& text, float offsetX, float of
 	return buildTextCache(text, Vector2f(offsetX, offsetY), color, 0.0f);
 }
 
+void TextCache::setColors(unsigned int color, unsigned int extraColor)
+{
+	const unsigned int convertedColor = Renderer::convertColor(color);
+	const unsigned int convertedExtraColor = Renderer::convertColor(extraColor);
+
+	for (auto it = vertexLists.begin(); it != vertexLists.end(); it++)
+	{
+		for (auto it2 = it->verts.begin(); it2 != it->verts.end(); it2++)
+		{
+			if (!renderingGlow && it2->saturation == 0)
+				it2->col = convertedExtraColor;
+			else
+				it2->col = convertedColor;
+		}
+	}
+
+	if (renderingGlow)
+		return;
+
+	unsigned int substitColor = Renderer::convertColor(0xFFFFFF00 | (color & 0xFF));
+
+	for (TextImageSubstitute& it : imageSubstitutes)
+		for (int i = 0; i < 4; i++)
+			it.vertex[i].col = substitColor;
+}
+
 void TextCache::setColor(unsigned int color)
 {
 	const unsigned int convertedColor = Renderer::convertColor(color);
 
 	for (auto it = vertexLists.begin(); it != vertexLists.end(); it++)
 		for (auto it2 = it->verts.begin(); it2 != it->verts.end(); it2++)
-			it2->col = convertedColor;
+				it2->col = convertedColor;
+	
+	if (renderingGlow)
+		return;
+
+	unsigned int substitColor = Renderer::convertColor(0xFFFFFF00 | (color & 0xFF));
+
+	for (TextImageSubstitute& it : imageSubstitutes)
+		for (int i = 0; i < 4; i++)
+			it.vertex[i].col = substitColor;
 }
 
-std::shared_ptr<Font> Font::getFromTheme(const ThemeData::ThemeElement* elem, unsigned int properties, const std::shared_ptr<Font>& orig)
+std::shared_ptr<Font> Font::getFromTheme(const ThemeData::ThemeElement* elem, unsigned int properties, const std::shared_ptr<Font>& orig, bool menu)
 {
 	using namespace ThemeFlags;
-	if (!(properties & FONT_PATH) && !(properties & FONT_SIZE))
+	if(!(properties & FONT_PATH) && !(properties & FONT_SIZE))
 		return orig;
-
+	
 	std::shared_ptr<Font> font;
 	int size = (orig ? orig->mSize : FONT_SIZE_MEDIUM);
 	std::string path = (orig ? orig->mPath : getDefaultPath());
 
-	float sh = (float)Renderer::getScreenHeight();
-	if (properties & FONT_SIZE && elem->has("fontSize"))
+	float sh = (float) Math::min(Renderer::getScreenHeight(), Renderer::getScreenWidth());
+	if(properties & FONT_SIZE && elem->has("fontSize")) 
 	{
 		if ((int)(sh * elem->get<float>("fontSize")) > 0)
 			size = (int)(sh * elem->get<float>("fontSize"));
 	}
 
-	if (properties & FONT_PATH && elem->has("fontPath"))
+	if(properties & FONT_PATH && elem->has("fontPath"))
 	{
 		std::string tmppath = elem->get<std::string>("fontPath");
-		if (ResourceManager::getInstance()->fileExists(tmppath))
+		if (!tmppath.empty())
 			path = tmppath;
 	}
 
-	return get(size, path);
+	return get(size, path, menu);
+}
+
+void Font::OnThemeChanged()
+{
+	static std::map<unsigned int, std::string> defaultMap =
+	{
+		{ 0xF300, ":/flags/au.png" },
+		{ 0xF301, ":/flags/br.png" },
+		{ 0xF302, ":/flags/ca.png" },
+		{ 0xF303, ":/flags/cn.png" },
+		{ 0xF304, ":/flags/de.png" },
+		{ 0xF305, ":/flags/es.png" },
+		{ 0xF306, ":/flags/eu.png" },
+		{ 0xF307, ":/flags/fr.png" },
+		{ 0xF308, ":/flags/gr.png" },
+		{ 0xF309, ":/flags/in.png" },
+		{ 0xF30A, ":/flags/it.png" },
+		{ 0xF30B, ":/flags/jp.png" },
+		{ 0xF30C, ":/flags/kr.png" },
+		{ 0xF30D, ":/flags/nl.png" },
+		{ 0xF30E, ":/flags/no.png" },
+		{ 0xF30F, ":/flags/pt.png" },
+		{ 0xF310, ":/flags/ru.png" },
+		{ 0xF311, ":/flags/sw.png" },
+		{ 0xF312, ":/flags/uk.png" },
+		{ 0xF313, ":/flags/us.png" },
+		{ 0xF314, ":/flags/wr.png" }
+	};
+
+	substituableChars = defaultMap;
+
+	auto paths = ResourceManager::getInstance()->getResourcePaths();
+	std::reverse(paths.begin(), paths.end());
+
+	for (auto testPath : paths)
+	{
+		auto fontoverrides = Utils::FileSystem::combine(testPath, "fontoverrides");
+		for (auto file : Utils::FileSystem::getDirectoryFiles(fontoverrides))
+		{
+			if (file.directory || file.hidden)
+				continue;
+
+			if (Utils::String::toLower(Utils::FileSystem::getExtension(file.path)) != ".png")
+				continue;
+
+			auto stem = Utils::FileSystem::getStem(file.path);
+
+			auto val = Utils::String::fromHexString(stem);
+			if (val >= 0xF000)
+			{
+				substituableChars.erase(val);
+				substituableChars.insert(std::pair<unsigned int, std::string>(val, file.path));
+			}
+		}
+	}
 }

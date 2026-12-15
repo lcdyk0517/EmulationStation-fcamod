@@ -1,8 +1,9 @@
-#include <string>
 #include "PowerSaver.h"
 
 #include "AudioManager.h"
 #include "Settings.h"
+#include <SDL.h>
+#include "math/Misc.h"
 
 bool PowerSaver::mState = false;
 bool PowerSaver::mRunningScreenSaver = false;
@@ -10,6 +11,29 @@ bool PowerSaver::mRunningScreenSaver = false;
 int PowerSaver::mWakeupTimeout = -1;
 int PowerSaver::mScreenSaverTimeout = -1;
 PowerSaver::mode PowerSaver::mMode = PowerSaver::DISABLED;
+
+bool PowerSaver::mHasPushedEvent = false;
+int PowerSaver::mPushEventID = -1;
+int PowerSaver::mPauseCounter = 0;
+
+void PowerSaver::pushRefreshEvent()
+{
+	if (mHasPushedEvent || !mState)
+		return;
+
+	if (mPushEventID == -1)
+		mPushEventID = SDL_RegisterEvents(1);
+
+	SDL_Event ev {};
+	ev.type = mPushEventID;
+	if (SDL_PushEvent(&ev) > 0)
+		mHasPushedEvent = true;
+}
+
+void PowerSaver::resetRefreshEvent()
+{
+	mHasPushedEvent = false;
+}
 
 void PowerSaver::init()
 {
@@ -19,11 +43,10 @@ void PowerSaver::init()
 
 int PowerSaver::getTimeout()
 {
-	if (SDL_GetAudioStatus() == SDL_AUDIO_PAUSED)
-		AudioManager::getInstance()->deinit();
+	 if (mMode == INSTANT || mMode == ENHANCED)
+		 return mRunningScreenSaver ? mWakeupTimeout : mScreenSaverTimeout;
 
-	// Used only for SDL_WaitEventTimeout. Use `getMode()` for modes.
-	return mRunningScreenSaver ? mWakeupTimeout : mScreenSaverTimeout;
+	 return 40; // 1000;
 }
 
 void PowerSaver::loadWakeupTime()
@@ -40,7 +63,7 @@ void PowerSaver::loadWakeupTime()
 
 void PowerSaver::updateTimeouts()
 {
-	mScreenSaverTimeout = (unsigned int) Settings::getInstance()->getInt("ScreenSaverTime");
+	mScreenSaverTimeout = (unsigned int) Settings::ScreenSaverTime();
 	mScreenSaverTimeout = mScreenSaverTimeout > 0 ? mScreenSaverTimeout - getMode() : -1;
 	loadWakeupTime();
 }
@@ -52,7 +75,7 @@ PowerSaver::mode PowerSaver::getMode()
 
 void PowerSaver::updateMode()
 {
-	std::string mode = Settings::getInstance()->getString("PowerSaverMode");
+	std::string mode = Settings::PowerSaverMode();
 
 	if (mode == "disabled") {
 		mMode = DISABLED;
@@ -63,7 +86,6 @@ void PowerSaver::updateMode()
 	} else {
 		mMode = DEFAULT;
 	}
-
 	updateTimeouts();
 }
 
@@ -74,8 +96,14 @@ bool PowerSaver::getState()
 
 void PowerSaver::setState(bool state)
 {
-	bool ps_enabled = Settings::getInstance()->getString("PowerSaverMode") != "disabled";
+	bool ps_enabled = Settings::PowerSaverMode() != "disabled";
+
+	if (mState == ps_enabled && state)
+		return;
+	
 	mState = ps_enabled && state;
+	if (state)
+		pushRefreshEvent(); // Exit SDL_WaitEventTimeout loop by sending an event
 }
 
 void PowerSaver::runningScreenSaver(bool state)

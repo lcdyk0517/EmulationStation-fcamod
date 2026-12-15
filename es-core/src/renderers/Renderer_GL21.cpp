@@ -1,5 +1,6 @@
-#include <string>
-#if defined(USE_OPENGL_21)
+#include "Renderer_GL21.h"
+
+#ifdef RENDERER_OPENGL_21
 
 #include "renderers/Renderer.h"
 #include "math/Transform4x4f.h"
@@ -13,6 +14,7 @@
 namespace Renderer
 {
 	static SDL_GLContext sdlContext = nullptr;
+	static unsigned int boundTexture = 0;
 
 	static GLenum convertBlendFactor(const Blend::Factor _blendFactor)
 	{
@@ -44,25 +46,13 @@ namespace Renderer
 
 	} // convertTextureType
 
-	unsigned int convertColor(const unsigned int _color)
-	{
-		// convert from rgba to abgr
-		unsigned char r = ((_color & 0xff000000) >> 24) & 255;
-		unsigned char g = ((_color & 0x00ff0000) >> 16) & 255;
-		unsigned char b = ((_color & 0x0000ff00) >>  8) & 255;
-		unsigned char a = ((_color & 0x000000ff)      ) & 255;
-
-		return ((a << 24) | (b << 16) | (g << 8) | (r));
-
-	} // convertColor
-
-	unsigned int getWindowFlags()
+	unsigned int OpenGL21Renderer::getWindowFlags()
 	{
 		return SDL_WINDOW_OPENGL;
 
 	} // getWindowFlags
 
-	void setupWindow()
+	void OpenGL21Renderer::setupWindow()
 	{
 		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 1);
 
@@ -73,14 +63,45 @@ namespace Renderer
 		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
 		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 
 		// Antialias : Not supported on every machine
-		// SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 2);
+		int antiAliasing = Settings::getInstance()->getInt("AntiAliasing");
+		if (antiAliasing == 2 || antiAliasing == 4)
+		{
+			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
+			SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, antiAliasing);
+		}
 
 	} // setupWindow
 
-	void createContext()
+	std::string OpenGL21Renderer::getDriverName()
+	{
+		return "OPENGL 2.1";
+	}
+
+	std::vector<std::pair<std::string, std::string>> OpenGL21Renderer::getDriverInformation()
+	{
+		std::vector<std::pair<std::string, std::string>> info;
+
+		info.push_back(std::pair<std::string, std::string>("GRAPHICS API", getDriverName()));
+
+		const std::string vendor = glGetString(GL_VENDOR) ? (const char*)glGetString(GL_VENDOR) : "";
+		if (!vendor.empty())
+			info.push_back(std::pair<std::string, std::string>("VENDOR", vendor));
+
+		const std::string renderer = glGetString(GL_RENDERER) ? (const char*)glGetString(GL_RENDERER) : "";
+		if (!renderer.empty())
+			info.push_back(std::pair<std::string, std::string>("RENDERER", renderer));
+
+		const std::string version = glGetString(GL_VERSION) ? (const char*)glGetString(GL_VERSION) : "";
+		if (!version.empty())
+			info.push_back(std::pair<std::string, std::string>("VERSION", version));
+
+		return info;
+	}
+
+	void OpenGL21Renderer::createContext()
 	{
 		sdlContext = SDL_GL_CreateContext(getSDLWindow());
 		SDL_GL_MakeCurrent(getSDLWindow(), sdlContext);
@@ -91,21 +112,39 @@ namespace Renderer
 		LOG(LogInfo) << "Checking available OpenGL extensions...";
 		LOG(LogInfo) << " ARB_texture_non_power_of_two: " << (glExts.find("ARB_texture_non_power_of_two") != std::string::npos ? "ok" : "MISSING");
 
+		int antiAliasing = Settings::getInstance()->getInt("AntiAliasing");
+		if (antiAliasing == 2 || antiAliasing == 4)
+		{
+			glEnable(GL_MULTISAMPLE);
+			LOG(LogInfo) << "Anti-aliasing: " << antiAliasing << "x MSAA";
+		}
+		else
+			LOG(LogInfo) << "Anti-aliasing: disabled";
+
 	} // createContext
 
-	void destroyContext()
+	void OpenGL21Renderer::resetCache()
+	{
+		
+	}
+
+	void OpenGL21Renderer::destroyContext()
 	{
 		SDL_GL_DeleteContext(sdlContext);
 		sdlContext = nullptr;
 
 	} // destroyContext
 
-	unsigned int createTexture(const Texture::Type _type, const bool _linear, const bool _repeat, const unsigned int _width, const unsigned int _height, void* _data)
+	unsigned int OpenGL21Renderer::createTexture(const Texture::Type _type, const bool _linear, const bool _repeat, const unsigned int _width, const unsigned int _height, void* _data)
 	{
 		const GLenum type = convertTextureType(_type);
 		unsigned int texture;
 
 		glGenTextures(1, &texture);
+		if (glGetError() != GL_NO_ERROR)
+			return 0;
+
+		bindTexture(0);
 		bindTexture(texture);
 
 		glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, _repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
@@ -119,34 +158,45 @@ namespace Renderer
 
 		glTexImage2D(GL_TEXTURE_2D, 0, type, _width, _height, 0, type, GL_UNSIGNED_BYTE, _data);
 
+		if (glGetError() != GL_NO_ERROR)
+		{
+			glDeleteTextures(1, &texture);
+			return 0;
+		}
+
 		return texture;
 
 	} // createTexture
-
-	void destroyTexture(const unsigned int _texture)
+	
+	void OpenGL21Renderer::destroyTexture(const unsigned int _texture)
 	{
 		glDeleteTextures(1, &_texture);
 
 	} // destroyTexture
 
-	void updateTexture(const unsigned int _texture, const Texture::Type _type, const unsigned int _x, const unsigned _y, const unsigned int _width, const unsigned int _height, void* _data)
+	void OpenGL21Renderer::updateTexture(const unsigned int _texture, const Texture::Type _type, const unsigned int _x, const unsigned _y, const unsigned int _width, const unsigned int _height, void* _data)
 	{
-		bindTexture(_texture);
+		glBindTexture(GL_TEXTURE_2D, _texture);
 
 		if (_x == -1 && _y == -1)
 		{
 			const GLenum type = convertTextureType(_type);
 			glTexImage2D(GL_TEXTURE_2D, 0, type, _width, _height, 0, type, GL_UNSIGNED_BYTE, _data);
 		}
-		else
+		else 
 			glTexSubImage2D(GL_TEXTURE_2D, 0, _x, _y, _width, _height, convertTextureType(_type), GL_UNSIGNED_BYTE, _data);
 
-		bindTexture(0);
+		glBindTexture(GL_TEXTURE_2D, 0);
 
 	} // updateTexture
 
-	void bindTexture(const unsigned int _texture)
+	void OpenGL21Renderer::bindTexture(const unsigned int _texture)
 	{
+		if (boundTexture == _texture)
+			return;
+
+		boundTexture = _texture;
+
 		glBindTexture(GL_TEXTURE_2D, _texture);
 
 		if(_texture == 0) glDisable(GL_TEXTURE_2D);
@@ -154,7 +204,7 @@ namespace Renderer
 
 	} // bindTexture
 
-	void drawLines(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
+	void OpenGL21Renderer::drawLines(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
 	{
 		glEnable(GL_BLEND);
 		glBlendFunc(convertBlendFactor(_srcBlendFactor), convertBlendFactor(_dstBlendFactor));
@@ -177,7 +227,7 @@ namespace Renderer
 
 	} // drawLines
 
-	void drawTriangleStrips(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
+	void OpenGL21Renderer::drawTriangleStrips(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor, bool verticesChanged)
 	{
 		glEnable(GL_BLEND);
 		glBlendFunc(convertBlendFactor(_srcBlendFactor), convertBlendFactor(_dstBlendFactor));
@@ -186,44 +236,42 @@ namespace Renderer
 		glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 		glEnableClientState(GL_COLOR_ARRAY);
 
-		glVertexPointer(  2, GL_FLOAT,         sizeof(Vertex), &_vertices[0].pos);
-		glTexCoordPointer(2, GL_FLOAT,         sizeof(Vertex), &_vertices[0].tex);
-		glColorPointer(   4, GL_UNSIGNED_BYTE, sizeof(Vertex), &_vertices[0].col);
-
+		glVertexPointer(2, GL_FLOAT, sizeof(Vertex), &_vertices[0].pos);
+		glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &_vertices[0].tex);
+		glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), &_vertices[0].col);
 		glDrawArrays(GL_TRIANGLE_STRIP, 0, _numVertices);
-
+		
 		glDisableClientState(GL_COLOR_ARRAY);
 		glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 		glDisableClientState(GL_VERTEX_ARRAY);
 
 		glDisable(GL_BLEND);
-
 	} // drawTriangleStrips
 
-	void setProjection(const Transform4x4f& _projection)
+	void OpenGL21Renderer::setProjection(const Transform4x4f& _projection)
 	{
 		glMatrixMode(GL_PROJECTION);
 		glLoadMatrixf((GLfloat*)&_projection);
 
 	} // setProjection
 
-	void setMatrix(const Transform4x4f& _matrix)
+	void OpenGL21Renderer::setMatrix(const Transform4x4f& _matrix)
 	{
 		Transform4x4f matrix = _matrix;
-		matrix.round();
+		// matrix.round();
 		glMatrixMode(GL_MODELVIEW);
 		glLoadMatrixf((GLfloat*)&matrix);
 
 	} // setMatrix
 
-	void setViewport(const Rect& _viewport)
+	void OpenGL21Renderer::setViewport(const Rect& _viewport)
 	{
 		// glViewport starts at the bottom left of the window
 		glViewport( _viewport.x, getWindowHeight() - _viewport.y - _viewport.h, _viewport.w, _viewport.h);
 
 	} // setViewport
 
-	void setScissor(const Rect& _scissor)
+	void OpenGL21Renderer::setScissor(const Rect& _scissor)
 	{
 		if((_scissor.x == 0) && (_scissor.y == 0) && (_scissor.w == 0) && (_scissor.h == 0))
 		{
@@ -238,13 +286,13 @@ namespace Renderer
 
 	} // setScissor
 
-	void setSwapInterval()
+	void OpenGL21Renderer::setSwapInterval()
 	{
 		// vsync
 		if(Settings::getInstance()->getBool("VSync"))
 		{
-			// SDL_GL_SetSwapInterval(0) for immediate updates (no vsync, default),
-			// 1 for updates synchronized with the vertical retrace,
+			// SDL_GL_SetSwapInterval(0) for immediate updates (no vsync, default), 
+			// 1 for updates synchronized with the vertical retrace, 
 			// or -1 for late swap tearing.
 			// SDL_GL_SetSwapInterval returns 0 on success, -1 on error.
 			// if vsync is requested, try normal vsync; if that doesn't work, try late swap tearing
@@ -257,11 +305,10 @@ namespace Renderer
 
 	} // setSwapInterval
 
-	void swapBuffers()
-	{
+	void OpenGL21Renderer::swapBuffers()
+	{		
 #ifdef WIN32		
 		glFlush();
-		glFinish();
 		Sleep(0);
 #endif
 
@@ -272,57 +319,15 @@ namespace Renderer
 #endif
 
 		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
 	} // swapBuffers
 
-	#define ROUNDING_PIECES 8.0f
 
-	void drawGLRoundedCorner(float x, float y, double sa, double arc, float r, unsigned int color, std::vector<Vertex> &vertex)
+	void OpenGL21Renderer::drawTriangleFan(const Vertex* _vertices, const unsigned int _numVertices, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
 	{
-		float red = (((color & 0xff000000) >> 24) & 255) / 255.0f;
-		float g = (((color & 0x00ff0000) >> 16) & 255) / 255.0f;
-		float b = (((color & 0x0000ff00) >> 8) & 255) / 255.0f;
-		float a = (((color & 0x000000ff)) & 255) / 255.0f;
-
-		// centre of the arc, for clockwise sense
-		float cent_x = x + r * Math::cosf(sa + ES_PI / 2.0f);
-		float cent_y = y + r * Math::sinf(sa + ES_PI / 2.0f);
-
-		// build up piecemeal including end of the arc
-		int n = ceil(ROUNDING_PIECES * arc / ES_PI * 2.0f);
-		for (int i = 0; i <= n; i++)
-		{
-			float ang = sa + arc * (double)i / (double)n;
-
-			// compute the next point
-			float next_x = cent_x + r * Math::sinf(ang);
-			float next_y = cent_y - r * Math::cosf(ang);
-
-			Vertex vx;
-			vx.pos = Vector2f(next_x, next_y);
-			vx.tex = Vector2f(0, 0);
-			vx.col = color;
-			vertex.push_back(vx);
-		}
-	}
-	
-	void drawRoundRect(float x, float y, float width, float height, float radius, unsigned int color, const Blend::Factor _srcBlendFactor, const Blend::Factor _dstBlendFactor)
-	{
-		auto finalColor = convertColor(color);
-
-		std::vector<Vertex> vertex;
-		drawGLRoundedCorner(x, y + radius, 3.0f * ES_PI / 2.0f, ES_PI / 2.0f, radius, finalColor, vertex);
-		drawGLRoundedCorner(x + width - radius, y, 0.0, ES_PI / 2.0f, radius, finalColor, vertex);
-		drawGLRoundedCorner(x + width, y + height - radius, ES_PI / 2.0f, ES_PI / 2.0f, radius, finalColor, vertex);
-		drawGLRoundedCorner(x + radius, y + height, ES_PI, ES_PI / 2.0f, radius, finalColor, vertex);
-
-		Vertex* vxs = new Vertex[vertex.size()];
-		for (int i = 0; i < vertex.size(); i++)
-			vxs[i] = vertex[i];
-
-		bindTexture(0);
-
-		glEnable(GL_MULTISAMPLE);
+		int antiAliasing = Settings::getInstance()->getInt("AntiAliasing");
+		bool hasAntiAliasing = antiAliasing == 2 || antiAliasing == 4;
+		if (!hasAntiAliasing)
+			glEnable(GL_MULTISAMPLE);
 
 		glEnable(GL_BLEND);
 		glBlendFunc(convertBlendFactor(_srcBlendFactor), convertBlendFactor(_dstBlendFactor));
@@ -331,23 +336,93 @@ namespace Renderer
 		glEnableClientState(GL_TEXTURE_COORD_ARRAY);
 		glEnableClientState(GL_COLOR_ARRAY);
 
-		glVertexPointer(2, GL_FLOAT, sizeof(Vertex), &vxs[0].pos);
-		glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &vxs[0].tex);
-		glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), &vxs[0].col);
+		glVertexPointer(2, GL_FLOAT, sizeof(Vertex), &_vertices[0].pos);
+		glTexCoordPointer(2, GL_FLOAT, sizeof(Vertex), &_vertices[0].tex);
+		glColorPointer(4, GL_UNSIGNED_BYTE, sizeof(Vertex), &_vertices[0].col);
 
-		glDrawArrays(GL_TRIANGLE_FAN, 0, vertex.size());
+		glDrawArrays(GL_TRIANGLE_FAN, 0, _numVertices);
 
 		glDisableClientState(GL_COLOR_ARRAY);
 		glDisableClientState(GL_TEXTURE_COORD_ARRAY);
 		glDisableClientState(GL_VERTEX_ARRAY);
 
-		delete[] vxs;
-
 		glDisable(GL_BLEND);
-		glDisable(GL_MULTISAMPLE);
+		if (!hasAntiAliasing)
+			glDisable(GL_MULTISAMPLE);
 	}
 
-	void enableRoundCornerStencil(float x, float y, float width, float height, float radius)
+	void OpenGL21Renderer::drawSolidRectangle(const float _x, const float _y, const float _w, const float _h, const unsigned int _fillColor, const unsigned int _borderColor, float borderWidth, float cornerRadius)
+	{
+		if (cornerRadius == 0.0f)
+		{
+			if (_fillColor != 0)
+				drawRect(_x + borderWidth, _y + borderWidth, _w - borderWidth - borderWidth, _h - borderWidth - borderWidth, _fillColor);
+
+			if (_borderColor != 0 && borderWidth > 0)
+			{
+				drawRect(_x, _y, _w, borderWidth, _borderColor);
+				drawRect(_x + _w - borderWidth, _y + borderWidth, borderWidth, _h - borderWidth, _borderColor);
+				drawRect(_x, _y + _h - borderWidth, _w - borderWidth, borderWidth, _borderColor);
+				drawRect(_x, _y + borderWidth, borderWidth, _h - borderWidth - borderWidth, _borderColor);
+			}
+			return;
+		}
+
+		auto setColor = [](const unsigned int argb)
+		{
+			float a = static_cast<float>((argb >> 24) & 0xFF) / 255.0f;
+			float b = static_cast<float>((argb >> 16) & 0xFF) / 255.0f;
+			float g = static_cast<float>((argb >> 8) & 0xFF) / 255.0f;
+			float r = static_cast<float>(argb & 0xFF) / 255.0f;
+			glColor4f(r, g, b, a);
+		};
+
+		bindTexture(0);
+
+		glEnable(GL_BLEND);
+		glBlendFunc(convertBlendFactor(Blend::SRC_ALPHA), convertBlendFactor(Blend::ONE_MINUS_SRC_ALPHA));
+
+		auto inner = createRoundRect(_x + borderWidth, _y + borderWidth, _w - borderWidth - borderWidth, _h - borderWidth - borderWidth, cornerRadius, _fillColor);
+
+		if ((_fillColor) & 0xFF)
+		{
+			setColor(convertColor(_fillColor));
+			glBegin(GL_TRIANGLE_FAN);
+
+			for (Vertex& v : inner)
+				glVertex2f(v.pos.x(), v.pos.y());
+
+			glEnd();
+
+		}
+
+		if ((_borderColor) & 0xFF && borderWidth > 0)
+		{
+			auto outer = createRoundRect(_x, _y, _w, _h, cornerRadius, _borderColor);
+
+			setStencil(inner.data(), inner.size());
+			glStencilFunc(GL_NOTEQUAL, 1, ~0);
+
+			glEnable(GL_BLEND);
+			glBlendFunc(convertBlendFactor(Blend::SRC_ALPHA), convertBlendFactor(Blend::ONE_MINUS_SRC_ALPHA));
+
+			setColor(convertColor(_borderColor));
+			
+			glBegin(GL_TRIANGLE_FAN);
+
+			for (Vertex& v : outer)
+				glVertex2f(v.pos.x(), v.pos.y());
+
+			glEnd();
+
+			disableStencil();
+		}
+
+		glDisable(GL_BLEND);
+	}
+
+
+	void OpenGL21Renderer::setStencil(const Vertex* _vertices, const unsigned int _numVertices)
 	{
 		bool tx = glIsEnabled(GL_TEXTURE_2D);
 		glDisable(GL_TEXTURE_2D);
@@ -360,10 +435,10 @@ namespace Renderer
 		glStencilOp(GL_REPLACE, GL_KEEP, GL_KEEP);
 
 		glStencilMask(0xFF);
-		glClear(GL_STENCIL_BUFFER_BIT);	
+		glClear(GL_STENCIL_BUFFER_BIT);
 
-		drawRoundRect(x, y, width, height, radius, 0xFFFFFFFF);
-		
+		drawTriangleFan(_vertices, _numVertices);
+
 		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 		glDepthMask(GL_TRUE);
 		glStencilMask(0x00);
@@ -374,7 +449,7 @@ namespace Renderer
 			glEnable(GL_TEXTURE_2D);
 	}
 
-	void disableStencil()
+	void OpenGL21Renderer::disableStencil()
 	{
 		glDisable(GL_STENCIL_TEST);
 	}

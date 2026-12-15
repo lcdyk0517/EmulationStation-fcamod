@@ -1,0 +1,22 @@
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+
+set(TOOLCHAIN /home/lcdyk/libretro/arm-gcc-14.2/bin/aarch64-none-linux-gnu)
+set(CMAKE_C_COMPILER ${TOOLCHAIN}-gcc)
+set(CMAKE_CXX_COMPILER ${TOOLCHAIN}-g++)
+set(CMAKE_AR ${TOOLCHAIN}-ar CACHE FILEPATH "")
+set(CMAKE_RANLIB ${TOOLCHAIN}-ranlib CACHE FILEPATH "")
+set(CMAKE_STRIP ${TOOLCHAIN}-strip CACHE FILEPATH "")
+
+set(CMAKE_SYSROOT /home/lcdyk/dolphin-sysroot)
+set(CMAKE_FIND_ROOT_PATH /home/lcdyk/dolphin-sysroot)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
+
+set(ARCH_FLAGS "-march=armv8-a+crc+crypto -mtune=cortex-a53")
+set(MULTIARCH_FLAGS "-B${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu/ -isystem ${CMAKE_SYSROOT}/usr/include/aarch64-linux-gnu")
+set(CMAKE_C_FLAGS "${ARCH_FLAGS} -O2 -pipe ${MULTIARCH_FLAGS}" CACHE STRING "")
+set(CMAKE_CXX_FLAGS "${ARCH_FLAGS} -O2 -pipe ${MULTIARCH_FLAGS}" CACHE STRING "")
+set(CMAKE_EXE_LINKER_FLAGS "-Wl,-rpath-link,${CMAKE_SYSROOT}/usr/lib/aarch64-linux-gnu" CACHE STRING "")

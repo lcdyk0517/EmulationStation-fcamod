@@ -2,8 +2,9 @@
 *.slo
 *.lo
 *.o
-*.mo 
- 
+# batocera
+*.mo
+
 # Compiled Dynamic libraries
 *.so
 
@@ -24,6 +25,8 @@ Debug
 Release
 MinSizeRel
 RelWithDebInfo
+bin
+win32-libs
 
 # CMake
 CMakeCache.txt
@@ -36,9 +39,17 @@ Makefile
 .project
 .settings/
 
+# VSCode
+.vscode/
+
 # Clion
 .idea/
 CPackConfig.cmake
 CPackSourceConfig.cmake
-*.cbp
-/.vs
+
+# batocera
+# po backup
+*.po~
+/.vs/
+*.sqlite
+.DS_Store

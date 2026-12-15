@@ -3,6 +3,7 @@
 #define ES_CORE_UTILS_STRING_UTIL_H
 
 #include <string>
+#include <cstring>
 #include <vector>
 
 namespace Utils
@@ -22,16 +23,38 @@ namespace Utils
 		std::string  replace            (const std::string& _string, const std::string& _replace, const std::string& _with);
 		bool         startsWith         (const std::string& _string, const std::string& _start);
 		bool         endsWith           (const std::string& _string, const std::string& _end);
-		std::string  removeParenthesis  (const std::string& _string);
-		stringVector commaStringToVector(const std::string& _string);
+		std::string  removeParenthesis  (const std::string& _string);		
 		std::string  vectorToCommaString(stringVector _vector);
+		stringVector commaStringToVector(const std::string& _string);
 		std::string  format             (const char* _string, ...);
 		std::string  scramble           (const std::string& _input, const std::string& key);
-		std::vector<std::string> split	(const std::string& s, char seperator);	
-		std::vector<std::string> splitAny(const std::string& s, const std::string& seperator);
+
+		std::vector<std::string> split  (const std::string& s, char seperator, bool removeEmptyEntries = false);
+		std::vector<std::string> splitAny(const std::string& s, const std::string& seperator, bool removeEmptyEntries = false);
+		std::vector<std::string> extractStrings(const std::string& _string, const std::string& startDelimiter, const std::string& endDelimiter, bool keepDelimiter = false);
+		std::string              extractString(const std::string& _string, const std::string& startDelimiter, const std::string& endDelimiter, bool keepDelimiter = false);
+
 		std::string join(const std::vector<std::string>& items, std::string separator);
-        int			compareIgnoreCase(const std::string& name1, const std::string& name2);
-		const std::string boolToString(bool value, bool uppercase = false);
+		int			compareIgnoreCase(const std::string& name1, const std::string& name2);
+		std::string proper(const std::string& _string);
+		std::string removeHtmlTags(const std::string& html);
+		bool        containsIgnoreCase(const std::string & _string, const std::string & _what);
+		bool        containsIgnoreCasePinyin(const std::string & _string, const std::string & _what);
+		bool		startsWithIgnoreCase(const std::string& name1, const std::string& name2);
+
+		int			toInteger(const std::string& string);
+		float		toFloat(const std::string& string);
+		double		toDouble(const std::string& string);
+		bool		toBoolean(const std::string& string);
+
+		std::string decodeXmlString(const std::string& string);
+		std::string toHexString(unsigned int color);
+		unsigned int fromHexString(const std::string& string);
+
+		std::string padLeft(const std::string& data, const size_t& totalWidth, const char& padding);
+
+		int			occurs(const std::string& str, char target);
+		bool		isPrintableChar(char c);
 
 		// for Korean text input
 		const std::vector<const char*> KOREAN_CHOSUNG_LIST = { "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ" };
@@ -47,22 +70,25 @@ namespace Utils
 			JAEUM = 1,
 			MOEUM = 2,
 		};
-		bool            isKorean(const unsigned int uni);
-		bool            isKorean(const char* _string, bool checkFirstChar = true);
-		KoreanCharType  getKoreanCharType(const char* _string);
-		bool            splitHangulSyllable(const char* input, const char** chosung, const char** joongsung = nullptr, const char** jongsung = nullptr);
-		void            koreanTextInput(const char* text, std::string& componentText, unsigned int& componentCursor);
+		bool			isKorean(const unsigned int uni);
+		bool			isKorean(const char* _string, bool checkFirstChar = true);
+		KoreanCharType	getKoreanCharType(const char* _string);
+		bool			splitHangulSyllable(const char* input, const char** chosung, const char** joongsung = nullptr, const char** jongsung = nullptr);
+		void			koreanTextInput(const char* text, std::string& componentText, unsigned int& componentCursor);
 		// end Korean text input
 
 #if defined(_WIN32)
-		const std::string convertFromWideString(const std::wstring wstring);
-		const std::wstring convertToWideString(const std::string string);
+		const std::string convertFromWideString(const std::wstring& wstring);
+		const std::wstring convertToWideString(const std::string& string);
 #endif
-
-		// Pinyin-aware substring match: allow ASCII/pinyin query to hit Chinese titles.
-		bool containsIgnoreCasePinyin(const std::string& s, const std::string& what);
 	} // String::
 
 } // Utils::
+
+#if defined(_WIN32)
+#define WINSTRINGW(x) Utils::String::convertToWideString(x)
+#else
+#define WINSTRINGW(x) x
+#endif
 
 #endif // ES_CORE_UTILS_STRING_UTIL_H

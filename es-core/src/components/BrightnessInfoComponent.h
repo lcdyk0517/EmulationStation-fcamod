@@ -1,10 +1,8 @@
-#include <string>
 #pragma once
 
 #include <mutex>
 #include "GuiComponent.h"
 
-class ComponentGrid;
 class NinePatchComponent;
 class TextComponent;
 class Window;
@@ -22,10 +20,11 @@ public:
 
 private:
 	NinePatchComponent* mFrame;
-	TextComponent*		mLabel;
+	TextComponent*      mIcon;
+	TextComponent*      mLabel;
+	TextComponent*      mValue;
 
 	int mBrightness;
-
 	int mCheckTime;
 	int mDisplayTime;
 };

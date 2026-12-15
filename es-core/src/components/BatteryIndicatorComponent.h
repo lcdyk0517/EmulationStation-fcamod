@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 
 #ifndef ES_APP_COMPONENTS_BATTERYINDICATOR_COMPONENT_H
@@ -10,6 +9,8 @@ class BatteryIndicatorComponent : public ControllerActivityComponent
 {
 public:
 	BatteryIndicatorComponent(Window* window);
+
+	std::string getThemeTypeName() override { return "batteryIndicator"; }
 
 protected:
 	virtual void init() override;

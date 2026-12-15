@@ -1,15 +1,14 @@
-#include <string>
 #include "components/ScrollableContainer.h"
 
 #include "math/Vector2i.h"
 #include "renderers/Renderer.h"
 
-#define AUTO_SCROLL_RESET_DELAY 3000 // ms to reset to top after we reach the bottom
-#define AUTO_SCROLL_DELAY 3000 // ms to wait before we start to scroll
-#define AUTO_SCROLL_SPEED 50 // ms between scrolls
+#define AUTO_SCROLL_RESET_DELAY 6000 // ms to reset to top after we reach the bottom
+#define AUTO_SCROLL_DELAY 6000 // ms to wait before we start to scroll
+#define AUTO_SCROLL_SPEED 150 // ms between scrolls
 
-ScrollableContainer::ScrollableContainer(Window* window) : GuiComponent(window),
-	mAutoScrollDelay(0), mAutoScrollSpeed(0), mAutoScrollAccumulator(0), mScrollPos(0, 0), mScrollDir(0, 0), mAutoScrollResetAccumulator(0)
+ScrollableContainer::ScrollableContainer(Window* window) : GuiComponent(window), 
+	mAutoScrollDelay(0), mAutoScrollSpeed(0), mAutoScrollAccumulator(0), mScrollPos(0, 0), mScrollDir(0, 0), mAutoScrollResetAccumulator(0), mAtEnd(false)
 {
 }
 
@@ -20,12 +19,11 @@ void ScrollableContainer::render(const Transform4x4f& parentTrans)
 
 	Transform4x4f trans = parentTrans * getTransform();
 
-	Vector2i clipPos((int)trans.translation().x(), (int)trans.translation().y());
+	auto rect = Renderer::getScreenRect(trans, mSize);
+	if (!Renderer::isVisibleOnScreen(rect))
+		return;
 
-	Vector3f dimScaled = trans * Vector3f(mSize.x(), mSize.y(), 0);
-	Vector2i clipDim((int)(dimScaled.x() - trans.translation().x()), (int)(dimScaled.y() - trans.translation().y()));
-
-	Renderer::pushClipRect(clipPos, clipDim);
+	Renderer::pushClipRect(rect);
 
 	trans.translate(-Vector3f(mScrollPos.x(), mScrollPos.y(), 0));
 	Renderer::setMatrix(trans);

@@ -1,11 +1,11 @@
-#include <string>
 #include "guis/GuiMsgBox.h"
 
 #include "components/ButtonComponent.h"
 #include "components/MenuComponent.h"
 #include "components/ImageComponent.h"
 #include "resources/ResourceManager.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
+#include "TextToSpeech.h"
 
 #define HORIZONTAL_PADDING_PX  (Renderer::getScreenWidth()*0.01)
 
@@ -27,10 +27,14 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
 	
 {
 	auto theme = ThemeData::getMenuTheme();
+
+	TextToSpeech::getInstance()->say(text);
+
 	mBackground.setImagePath(theme->Background.path);
 	mBackground.setEdgeColor(theme->Background.color);
 	mBackground.setCenterColor(theme->Background.centerColor);
 	mBackground.setCornerSize(theme->Background.cornerSize);
+	mBackground.setPostProcessShader(theme->Background.menuShader);
 
 	float width = Renderer::getScreenWidth() * 0.6f; // max width
 	float minWidth = Renderer::getScreenWidth() * 0.3f; // minimum width
@@ -72,21 +76,28 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
 	{
 		mImage = std::make_shared<ImageComponent>(window);
 		mImage->setImage(imageFile);
+		mImage->setIsLinear(true);
 		mImage->setColorShift(theme->Text.color);
-		mImage->setMaxSize(theme->Text.font->getLetterHeight() * 2.0f, theme->Text.font->getLetterHeight() * 2.0f);		
+		mImage->setOrigin(0.5f, 0.5f);
+		mImage->setMaxSize(theme->Text.font->getLetterHeight() * 2.0f, theme->Text.font->getLetterHeight() * 2.0f);
 
-		mGrid.setEntry(mImage, Vector2i(0, 0), false, false);
+		if (EsLocale::isRTL())
+		  mGrid.setEntry(mImage, Vector2i(1, 0), false, false);
+		else
+		  mGrid.setEntry(mImage, Vector2i(0, 0), false, false);
 	}
 
-	mMsg = std::make_shared<TextComponent>(mWindow, text, ThemeData::getMenuTheme()->Text.font, ThemeData::getMenuTheme()->Text.color, mImage == nullptr || Renderer::isSmallScreen() ? ALIGN_CENTER : ALIGN_LEFT); // CENTER
+	mMsg = std::make_shared<TextComponent>(mWindow, text, ThemeData::getMenuTheme()->Text.font, ThemeData::getMenuTheme()->Text.color, mImage == nullptr || Renderer::isSmallScreen() ? ALIGN_CENTER : (EsLocale::isRTL() ? ALIGN_RIGHT : ALIGN_LEFT)); // CENTER
 	mMsg->setPadding(Vector4f(Renderer::getScreenWidth()*0.015f, 0, Renderer::getScreenWidth()*0.015f, 0));
-	
-	mGrid.setEntry(mMsg, Vector2i(mImage == nullptr ? 0 : 1, 0), false, false, Vector2i(mImage == nullptr ? 2 : 1, 1));
+	if (EsLocale::isRTL())
+	  mMsg->setHorizontalAlignment(Alignment::ALIGN_RIGHT);
+
+	mGrid.setEntry(mMsg, Vector2i((mImage == nullptr || EsLocale::isRTL()) ? 0 : 1, 0), false, false, Vector2i(mImage == nullptr ? 2 : 1, 1));
 
 	// create the buttons
 	mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name1, name1, std::bind(&GuiMsgBox::deleteMeAndCall, this, func1)));
 	if(!name2.empty())
-		mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name2, name3, std::bind(&GuiMsgBox::deleteMeAndCall, this, func2)));
+		mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name2, name2, std::bind(&GuiMsgBox::deleteMeAndCall, this, func2)));
 	if(!name3.empty())
 		mButtons.push_back(std::make_shared<ButtonComponent>(mWindow, name3, name3, std::bind(&GuiMsgBox::deleteMeAndCall, this, func3)));
 
@@ -94,7 +105,9 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
 	if(mButtons.size() == 1)
 	{
 		mAcceleratorFunc = mButtons.front()->getPressedFunc();
-	}else{
+	}
+	else if (mButtons.size() > 0)
+	{
 		for(auto it = mButtons.cbegin(); it != mButtons.cend(); it++)
 		{
 			if(Utils::String::toUpper((*it)->getText()) == _("OK") || Utils::String::toUpper((*it)->getText()) == _("NO"))
@@ -103,11 +116,26 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
 				break;
 			}
 		}
+
+		if (mAcceleratorFunc == nullptr)
+			mAcceleratorFunc = mButtons.back()->getPressedFunc();
 	}
 
 	// put the buttons into a ComponentGrid
-	mButtonGrid = makeButtonGrid(mWindow, mButtons);
+	float buttonsWidth = 0;
+	for (auto& button : mButtons)
+		buttonsWidth += button->getSize().x();
+
+	// a row that does not fit on screen is stacked instead
+	if (buttonsWidth > Renderer::getScreenWidth() - 4 * HORIZONTAL_PADDING_PX)
+		mButtonGrid = makeVerticalButtonGrid(mWindow, mButtons);
+	else
+		mButtonGrid = makeButtonGrid(mWindow, mButtons);
+
 	mGrid.setEntry(mButtonGrid, Vector2i(0, 1), true, false, Vector2i(2, 1), GridFlags::BORDER_TOP);
+
+	if (mButtonGrid->getSize().x() > width)
+		width = mButtonGrid->getSize().x();
 
 	// decide final width
 	if(mMsg->getSize().x() < width && mButtonGrid->getSize().x() < width)
@@ -140,6 +168,17 @@ GuiMsgBox::GuiMsgBox(Window* window, const std::string& text,
 
 	addChild(&mBackground);
 	addChild(&mGrid);
+
+	TextToSpeech::getInstance()->say(text);
+
+	for (auto btn : mButtons)
+	{
+		if (btn->hasFocus())
+		{
+			TextToSpeech::getInstance()->say(btn->getText(), true);
+			break;
+		}
+	}
 }
 
 bool GuiMsgBox::input(InputConfig* config, Input input)
@@ -153,7 +192,7 @@ bool GuiMsgBox::input(InputConfig* config, Input input)
 	}
 
 	/* when it's not configured, allow to remove the message box too to allow the configdevice window a chance */
-	if(mAcceleratorFunc && ((config->isMappedTo(BUTTON_BACK, input) && input.value != 0) || (config->isConfigured() == false && input.type == TYPE_BUTTON))) // batocera
+	if(mAcceleratorFunc && ((config->isMappedTo(BUTTON_BACK, input) && input.value != 0) || (config->isConfigured() == false && input.type == TYPE_BUTTON))) 
 	{
 		mAcceleratorFunc();
 		return true;
@@ -164,12 +203,14 @@ bool GuiMsgBox::input(InputConfig* config, Input input)
 
 void GuiMsgBox::onSizeChanged()
 {
+	GuiComponent::onSizeChanged();
+
 	mGrid.setSize(mSize);
 
 	if (mImage != nullptr)
 	{
 		auto width = mImage->getSize().x() + (Renderer::isSmallScreen() ? 5 : 2) * HORIZONTAL_PADDING_PX;
-		mGrid.setColWidthPerc(0, width / mSize.x(), true);
+		mGrid.setColWidthPerc(EsLocale::isRTL() ? 1 : 0, width / mSize.x(), true);
 	}
 
 	mGrid.setRowHeightPerc(1, mButtonGrid->getSize().y() / mSize.y());
@@ -193,4 +234,10 @@ void GuiMsgBox::deleteMeAndCall(const std::function<void()>& func)
 std::vector<HelpPrompt> GuiMsgBox::getHelpPrompts()
 {
 	return mGrid.getHelpPrompts();
+}
+
+void GuiMsgBox::setDefaultButton(int index)
+{
+	if (index >= 0 && index < (int)mButtons.size())
+		mButtonGrid->setCursorTo(mButtons[index]);
 }

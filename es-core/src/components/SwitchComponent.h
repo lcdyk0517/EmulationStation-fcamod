@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_SWITCH_COMPONENT_H
 #define ES_CORE_COMPONENTS_SWITCH_COMPONENT_H
@@ -11,16 +10,23 @@
 class SwitchComponent : public GuiComponent
 {
 public:
-	SwitchComponent(Window* window, bool state = false);
+	SwitchComponent(Window* window, bool state = false, bool hasAuto = false, bool autoState = false);
 
 	bool input(InputConfig* config, Input input) override;
 	void render(const Transform4x4f& parentTrans) override;
 	void onSizeChanged() override;
+	void onOpacityChanged();
 
 	bool getState() const;
 	void setState(bool state);
 	std::string getValue() const;
 	void setValue(const std::string& statestring) override;
+	bool changed();
+
+	bool hasAuto() const;
+	void setHasAuto(bool hasAuto);
+	bool getAutoState() const;
+	void setAutoState(bool bAuto);
 
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
@@ -32,11 +38,16 @@ public:
 
 private:
 	void onStateChanged();
+	void updateAutoImage();
 
 	ImageComponent mImage;
 	bool mState;
+	bool mInitialState;
+	bool mHasAuto;
+	bool mAutoState;
+	bool mInitialAutoState;
 
-	std::function<void()> mOnChangedCallback; // batocera
+	std::function<void()> mOnChangedCallback; 
 };
 
 #endif // ES_CORE_COMPONENTS_SWITCH_COMPONENT_H

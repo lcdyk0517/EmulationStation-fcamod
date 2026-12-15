@@ -1,4 +1,3 @@
-#include <string>
 #include "components/VideoComponent.h"
 
 #include "resources/ResourceManager.h"
@@ -7,16 +6,24 @@
 #include "ThemeData.h"
 #include "Window.h"
 #include <SDL_timer.h>
+#include "LocaleES.h"
+#include "Paths.h"
 
-#define FADE_TIME_MS	900
+#define FADE_TIME_MS	400
 
-std::string getTitlePath() {
+std::string getTitlePath() 
+{
 	std::string titleFolder = getTitleFolder();
-	return titleFolder + "last_title.srt";
+	return titleFolder + "subtitle.srt";
 }
 
-std::string getTitleFolder() {
-	return Utils::FileSystem::getGenericPath(Utils::FileSystem::getHomePath()) + "/.emulationstation/tmp/";	
+std::string getTitleFolder() 
+{
+#if WIN32
+	return Utils::FileSystem::getGenericPath(Paths::getUserEmulationStationPath() + "/tmp/");
+#endif
+
+	return "/tmp/";
 }
 
 void writeSubtitle(const char* gameName, const char* systemName, bool always)
@@ -25,22 +32,16 @@ void writeSubtitle(const char* gameName, const char* systemName, bool always)
 	if (file)
 	{
 		int end = (int)(Settings::getInstance()->getInt("ScreenSaverSwapVideoTimeout") / (1000));
-		if (always) {
+		if (always)
 			fprintf(file, "1\n00:00:01,000 --> 00:00:%d,000\n", end);
-		}
 		else
-		{
 			fprintf(file, "1\n00:00:01,000 --> 00:00:08,000\n");
-		}
+
 		fprintf(file, "%s\n", gameName);
 		fprintf(file, "<i>%s</i>\n\n", systemName);
 
-		if (!always) {
-			if (end > 12)
-			{
-				fprintf(file, "2\n00:00:%d,000 --> 00:00:%d,000\n%s\n<i>%s</i>\n", end - 4, end, gameName, systemName);
-			}
-		}
+		if (!always && end > 12)
+			fprintf(file, "2\n00:00:%d,000 --> 00:00:%d,000\n%s\n<i>%s</i>\n", end - 4, end, gameName, systemName);
 
 		fflush(file);
 		fclose(file);
@@ -55,19 +56,23 @@ void VideoComponent::setScreensaverMode(bool isScreensaver)
 
 VideoComponent::VideoComponent(Window* window) :
 	GuiComponent(window),
-	mStaticImage(window, true),
+	mStaticImage(window, !Settings::AllImagesAsync()),
 	mVideoHeight(0),
 	mVideoWidth(0),
 	mStartDelayed(false),
 	mIsPlaying(false),
-	mShowing(false),
 	mScreensaverActive(false),
-	mDisable(false),
+	mIsTopWindow(true),
+	mEnabled(true),
 	mScreensaverMode(false),
 	mTargetIsMax(false),
 	mTargetIsMin(false),
-	mTargetSize(0, 0)
+	mTargetSize(0, 0),
+	mPlayAudio(true)
 {
+	mScaleOrigin = Vector2f::Zero();
+
+	setTag("video");
 	mVideoEnded = nullptr;
 	mRoundCorners = 0.0f;
 	mFadeIn = 0.0f;
@@ -80,13 +85,10 @@ VideoComponent::VideoComponent(Window* window) :
 	mConfig.showSnapshotNoVideo		= false;
 	mConfig.snapshotSource = IMAGE;
 	mConfig.startDelay				= 0;
-	if (mWindow->getGuiStackSize() > 1) {
-		topWindow(false);
-	}
+	mConfig.scaleSnapshot = true;
 
-	std::string path = getTitleFolder();
-	if(!Utils::FileSystem::exists(path))
-		Utils::FileSystem::createDirectory(path);
+	if (mWindow->getGuiStackSize() > 1)
+		topWindow(false);
 }
 
 VideoComponent::~VideoComponent()
@@ -99,17 +101,23 @@ VideoComponent::~VideoComponent()
 
 void VideoComponent::onOriginChanged()
 {
-	// Update the embeded static image
+	GuiComponent::onOriginChanged();
 	mStaticImage.setOrigin(mOrigin);
+}
+
+void VideoComponent::onPositionChanged()
+{
+	GuiComponent::onPositionChanged();
+	mStaticImage.setPosition(mPosition);
 }
 
 void VideoComponent::onSizeChanged()
 {
-	// Update the embeded static image	
+	GuiComponent::onSizeChanged();
 	mStaticImage.onSizeChanged();
 }
 
-bool VideoComponent::setVideo(std::string path)
+bool VideoComponent::setVideo(std::string path, bool checkFileExists)
 {
 	if (path == mVideoPath)
 		return !path.empty();
@@ -126,7 +134,7 @@ bool VideoComponent::setVideo(std::string path)
 	mStartDelayed = false;
 
 	// If the file exists then set the new video
-	if (!fullPath.empty() && ResourceManager::getInstance()->fileExists(fullPath))
+	if (!fullPath.empty() && (!checkFileExists || ResourceManager::getInstance()->fileExists(fullPath)))
 	{
 		// Return true to show that we are going to attempt to play a video
 		return true;
@@ -135,10 +143,10 @@ bool VideoComponent::setVideo(std::string path)
 	return false;
 }
 
-void VideoComponent::setImage(std::string path, bool tile, MaxSizeInfo maxSize)
+void VideoComponent::setImage(std::string path, bool tile, const MaxSizeInfo& maxSize)
 {
 	// Check that the image has changed
-	if (path == mStaticImagePath)
+	if (!path.empty() && path == mStaticImagePath)
 		return;
 
 	mStaticImage.setImage(path, tile, maxSize);
@@ -151,11 +159,19 @@ void VideoComponent::setDefaultVideo()
 	setVideo(mConfig.defaultVideoPath);
 }
 
-void VideoComponent::setOpacity(unsigned char opacity)
+//  Scale the opacity
+void VideoComponent::onOpacityChanged()
 {
-	mOpacity = opacity;
-	// Update the embeded static image
-	mStaticImage.setOpacity(opacity);
+	//if (!hasStoryBoard() && !mStaticImage.hasStoryBoard("snapshot"))
+//	mStaticImage.setOpacity(opacity);
+}
+
+void VideoComponent::setScale(float scale)
+{
+	GuiComponent::setScale(scale);
+
+	if (!hasStoryBoard() && !mStaticImage.hasStoryBoard("snapshot"))
+		mStaticImage.setScale(scale);
 }
 
 void VideoComponent::render(const Transform4x4f& parentTrans)
@@ -164,13 +180,21 @@ void VideoComponent::render(const Transform4x4f& parentTrans)
 		return;
 
 	Transform4x4f trans = parentTrans * getTransform();
+/*
+	if (!Renderer::isVisibleOnScreen(trans.translation().x(), trans.translation().y(), mSize.x(), mSize.y()))
+		return;
+		*/
+
+	beginCustomClipRect();
+
 	GuiComponent::renderChildren(trans);
-	
 	VideoComponent::renderSnapshot(parentTrans);
+
+	endCustomClipRect();
 
 	Renderer::setMatrix(trans);
 
-	if (Settings::getInstance()->getBool("DebugImage"))
+	if (Settings::DebugImage())
 	{
 		Vector2f targetSizePos = (mTargetSize - mSize) * mOrigin * -1;
 		Renderer::drawRect(targetSizePos.x(), targetSizePos.y(), mTargetSize.x(), mTargetSize.y(), 0xFF000033);
@@ -178,7 +202,8 @@ void VideoComponent::render(const Transform4x4f& parentTrans)
 	}
 
 	// Handle the case where the video is delayed
-	handleStartDelay();
+	if (!GuiComponent::isLaunchTransitionRunning)
+		handleStartDelay();
 
 	// Handle looping of the video
 	handleLooping();
@@ -189,17 +214,34 @@ void VideoComponent::renderSnapshot(const Transform4x4f& parentTrans)
 	// This is the case where the video is not currently being displayed. Work out
 	// if we need to display a static image
 	if ((mConfig.showSnapshotNoVideo && mVideoPath.empty()) || ((mStartDelayed || mFadeIn < 1.0) && mConfig.showSnapshotDelay))
-	{		
+	{
 		float t = 1.0 - mFadeIn;
 		t -= 1; // cubic ease out
 		t = Math::lerp(0, 1, t*t*t + 1);
-		t = (t * (float)mOpacity);
+
+		if (hasStoryBoard())
+			t = (t * 255.0f);
+		else
+			t = (t * (float)getOpacity());
 
 		if (t == 0.0)
 			return;
-		
-		mStaticImage.setOpacity((unsigned char)t);
-		mStaticImage.render(parentTrans);		
+
+		if (!mStaticImage.isStoryBoardRunning("snapshot"))
+		{
+			t = ((getOpacity() / 255.0) * (t / 255.0)) * 255.0;
+			mStaticImage.setOpacity((unsigned char)t);
+
+			if (!currentStoryBoardHasProperty("scale") && getScale() == 1.0f)
+			{
+				if (mIsPlaying && mConfig.scaleSnapshot)
+					mStaticImage.setScale(t / 255.0);
+				else
+					mStaticImage.setScale(getScale());
+			}
+		}
+
+		mStaticImage.render(parentTrans);
 	}
 }
 
@@ -208,38 +250,35 @@ void VideoComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, const s
 	using namespace ThemeFlags;
 
 	const ThemeData::ThemeElement* elem = theme->getElement(view, element, "video");
-	if(!elem)
-	{
+	if (!elem)
 		return;
-	}
 
-	Vector2f scale = getParent() ? getParent()->getSize() : Vector2f((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-
-	if ((properties & POSITION) && elem->has("pos"))
+	if (properties & ThemeFlags::SIZE)
 	{
-		Vector2f denormalized = elem->get<Vector2f>("pos") * scale;
-		setPosition(Vector3f(denormalized.x(), denormalized.y(), 0));
-		mStaticImage.setPosition(Vector3f(denormalized.x(), denormalized.y(), 0));
-	}
+		Vector4f clientRectangle = getParent() ? getParent()->getClientRect() : Vector4f(0, 0, (float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
+		Vector2f scale = Vector2f(clientRectangle.z(), clientRectangle.w());
 
-	if(properties & ThemeFlags::SIZE)
-	{
-		if(elem->has("size"))
-			setResize(elem->get<Vector2f>("size") * scale);
-		else if(elem->has("maxSize"))
-			setMaxSize(elem->get<Vector2f>("maxSize") * scale);
+		if (elem->has("size"))
+		{
+			auto sz = mSourceBounds.zw() = elem->get<Vector2f>("size");
+			setResize(sz * scale);
+		}
+		else if (elem->has("maxSize"))
+		{
+			auto sz = mSourceBounds.zw() = elem->get<Vector2f>("maxSize");
+			setMaxSize(sz * scale);
+		}
 		else if (elem->has("minSize"))
-			setMinSize(elem->get<Vector2f>("minSize") * scale);
+		{
+			auto sz = mSourceBounds.zw() = elem->get<Vector2f>("minSize");
+			setMinSize(sz * scale);
+		}
 	}
 
-	// position + size also implies origin
-	if (((properties & ORIGIN) || ((properties & POSITION) && (properties & ThemeFlags::SIZE))) && elem->has("origin"))
-		setOrigin(elem->get<Vector2f>("origin"));
+	if (elem->has("enabled"))
+		mEnabled = elem->get<bool>("enabled");
 
-	if(elem->has("default"))
-		mConfig.defaultVideoPath = elem->get<std::string>("default");
-
-	if((properties & ThemeFlags::DELAY) && elem->has("delay"))
+	if ((properties & ThemeFlags::DELAY) && elem->has("delay"))
 		mConfig.startDelay = (unsigned)(elem->get<float>("delay") * 1000.0f);
 
 	if (elem->has("showSnapshotNoVideo"))
@@ -255,45 +294,61 @@ void VideoComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, const s
 			mConfig.snapshotSource = IMAGE;
 		else if (direction == "marquee")
 			mConfig.snapshotSource = MARQUEE;
+		else if (direction == "fanart")
+			mConfig.snapshotSource = FANART;
+		else if (direction == "titleshot")
+			mConfig.snapshotSource = TITLESHOT;
+		else if (direction == "boxart")
+			mConfig.snapshotSource = BOXART;
+		else if (direction == "cartridge")
+			mConfig.snapshotSource = CARTRIDGE;
+		else if (direction == "boxback")
+			mConfig.snapshotSource = BOXBACK;
+		else if (direction == "mix")
+			mConfig.snapshotSource = MIX;
 		else
 			mConfig.snapshotSource = THUMBNAIL;
 	}
 
-	if(properties & ThemeFlags::ROTATION) {
-		if(elem->has("rotation"))
-			setRotationDegrees(elem->get<float>("rotation"));
-		if(elem->has("rotationOrigin"))
-			setRotationOrigin(elem->get<Vector2f>("rotationOrigin"));
-	}
+	if (properties & ThemeFlags::VISIBLE && elem->has("audio"))
+		setPlayAudio(elem->get<bool>("audio"));
 
-	if(properties & ThemeFlags::Z_INDEX && elem->has("zIndex"))
-		setZIndex(elem->get<float>("zIndex"));
-	else
-		setZIndex(getDefaultZIndex());
+	GuiComponent::applyTheme(theme, view, element, properties & ~ThemeFlags::SIZE);
 
-	if(properties & ThemeFlags::VISIBLE && elem->has("visible"))
-		setVisible(elem->get<bool>("visible"));
-	else
-		setVisible(true);
-
-	if (elem->has("path"))
+	if (properties & PATH)
 	{
-		if (Utils::FileSystem::exists(elem->get<std::string>("path")))
-			mVideoPath = elem->get<std::string>("path");
-		else
+		if (elem->has("default"))
+			mConfig.defaultVideoPath = elem->get<std::string>("default");
+
+		if (elem->has("path"))
+		{
+			auto path = elem->get<std::string>("path");
+
+			if (path[0] == '{' || Utils::FileSystem::exists(path))
+				mVideoPath = path;
+			else
+				mVideoPath = mConfig.defaultVideoPath;
+
+			mThemedPath = mVideoPath;
+		}
+		else if (!mConfig.defaultVideoPath.empty())
+		{
 			mVideoPath = mConfig.defaultVideoPath;
+			mThemedPath = mVideoPath;
+		}
 	}
+
+	if (elem->has("defaultSnapshot"))
+		mStaticImage.setDefaultImage(elem->get<std::string>("defaultSnapshot"));
+
+	mStaticImage.applyStoryboard(elem, "snapshot");
 }
 
 std::vector<HelpPrompt> VideoComponent::getHelpPrompts()
 {
 	std::vector<HelpPrompt> ret;
-	ret.push_back(HelpPrompt(BUTTON_OK, _("SELECT")));
+	ret.push_back(HelpPrompt(BUTTON_BACK, _("SELECT")));
 	return ret;
-}
-
-void VideoComponent::handleLooping()
-{
 }
 
 void VideoComponent::handleStartDelay()
@@ -303,9 +358,9 @@ void VideoComponent::handleStartDelay()
 		return;
 
 	// Timeout not yet completed
-	if (mStartTime > SDL_GetTicks())	
+	if (mStartTime > SDL_GetTicks())
 		return;
-	
+
 	// Completed
 	mStartDelayed = false;
 	// Clear the playing flag so startVideo works
@@ -317,9 +372,6 @@ void VideoComponent::handleStartDelay()
 
 	if (mIsPlaying)
 		mIsWaitingForVideoToStart = false;
-
-//	mFadeIn = 0.0f;
-//	mIsPlaying = true;	
 }
 
 void VideoComponent::onVideoStarted()
@@ -338,12 +390,16 @@ void VideoComponent::onVideoStarted()
 	}
 }
 
+void VideoComponent::handleLooping()
+{
+}
+
 void VideoComponent::startVideoWithDelay()
 {
 	// If not playing then either start the video or initiate the delay
 	if (mIsPlaying || mStartDelayed || mIsWaitingForVideoToStart)
 		return;
-	
+
 	// Set the video that we are going to be playing so we don't attempt to restart it
 	mPlayingVideoPath = mVideoPath;
 
@@ -352,7 +408,7 @@ void VideoComponent::startVideoWithDelay()
 		// No delay. Just start the video
 		mStartDelayed = false;
 		mIsPlaying = false;
-		
+
 		mIsWaitingForVideoToStart = true;
 
 		startVideo();
@@ -377,7 +433,7 @@ void VideoComponent::update(int deltaTime)
 	{
 		// If the video start is delayed and there is less than the fade time then set the image fade
 		// accordingly
-		
+
 		if (mStartDelayed)
 		{
 			Uint32 ticks = SDL_GetTicks();
@@ -391,7 +447,7 @@ void VideoComponent::update(int deltaTime)
 				}
 			}
 		}
-		
+
 		// If the fade in is less than 1 then increment it
 		if (mFadeIn < 1.0f)
 		{
@@ -411,7 +467,7 @@ void VideoComponent::manageState()
 
 	// We will only show if the component is on display and the screensaver
 	// is not active
-	bool show = mShowing && !mScreensaverActive && !mDisable;
+	bool show = isShowing() && !mScreensaverActive && mIsTopWindow && mVisible && mEnabled;
 	if (!show)
 		mStartDelayed = false;
 
@@ -420,10 +476,14 @@ void VideoComponent::manageState()
 	{
 		// If we are not on display then stop the video from playing
 		if (!show)
-		{
+		{			
 			mIsWaitingForVideoToStart = false;
 			mStartDelayed = false;
-			stopVideo();
+
+			if ((!mIsTopWindow || !mEnabled) && isShowing() && !mScreensaverActive && mIsPlaying && mVisible)
+				pauseVideo();
+			else
+				stopVideo();
 		}
 		else
 		{
@@ -443,27 +503,30 @@ void VideoComponent::manageState()
 		// If we are on display then see if we should start the video
 		if (show && !mVideoPath.empty())
 		{
-			startVideoWithDelay();
+			if (isPaused())
+				resumeVideo();
+			else
+				startVideoWithDelay();
 		}
-	}	
+	}
 }
 
 void VideoComponent::onShow()
 {
-	if (!mShowing && mPlaylist != nullptr && !mVideoPath.empty())
+	if (!isShowing() && mPlaylist != nullptr && !mVideoPath.empty() && mPlaylist->getRotateOnShow())
 	{
 		auto video = mPlaylist->getNextItem();
 		if (!video.empty())
 			mVideoPath = video;
 	}
 
-	mShowing = true;
+	GuiComponent::onShow();
 	manageState();
 }
 
 void VideoComponent::onHide()
 {
-	mShowing = false;
+	GuiComponent::onHide();	
 	manageState();
 }
 
@@ -481,10 +544,9 @@ void VideoComponent::onScreenSaverDeactivate()
 
 void VideoComponent::topWindow(bool isTop)
 {
-	mDisable = !isTop;
+	mIsTopWindow = isTop;
 	manageState();
 }
-
 
 void VideoComponent::setPlaylist(std::shared_ptr<IPlaylist> playList)
 {
@@ -495,10 +557,101 @@ void VideoComponent::setPlaylist(std::shared_ptr<IPlaylist> playList)
 	auto video = mPlaylist->getNextItem();
 	if (!video.empty())
 		setVideo(video);
+	else if (!mConfig.defaultVideoPath.empty())
+		setVideo(mConfig.defaultVideoPath);
 }
 
 void VideoComponent::setRoundCorners(float value) 
 { 
 	mRoundCorners = value; 
 	mStaticImage.setRoundCorners(value);
+}
+
+ThemeData::ThemeElement::Property VideoComponent::getProperty(const std::string name)
+{
+	if (name == "path")
+		return mVideoPath;
+
+	if (name == "enabled")
+		return mEnabled;
+
+	return GuiComponent::getProperty(name);
+}
+
+void VideoComponent::setProperty(const std::string name, const ThemeData::ThemeElement::Property& value)
+{
+	if (hasStoryBoard() && !mStaticImage.hasStoryBoard("snapshot"))
+	{
+		if (name == "offset" || name == "offsetX" || name == "offsetY" || name == "scale")
+			mStaticImage.setProperty(name, value);
+	}
+
+	if (value.type == ThemeData::ThemeElement::Property::PropertyType::String && name == "path")
+	{
+		if (Utils::FileSystem::exists(value.s))
+			setVideo(value.s, false);
+		else
+			setVideo(mConfig.defaultVideoPath);		
+
+		mThemedPath = mVideoPath;
+	}
+	else if (value.type == ThemeData::ThemeElement::Property::PropertyType::Bool && name == "enabled")
+	{
+		mEnabled = value.b;
+
+		if (!mEnabled)
+		{
+			mVideoPath = "";
+			mPlayingVideoPath = "";
+			mStartDelayed = false;
+			mIsWaitingForVideoToStart = false;
+
+			stopVideo();
+		}		
+		else
+		{
+			mVideoPath = "";
+			mPlayingVideoPath = "";
+			mStartDelayed = false;
+			mIsWaitingForVideoToStart = false;
+
+			setVideo(mThemedPath, false);
+		}
+	}
+	else 
+		GuiComponent::setProperty(name, value);
+}
+
+void VideoComponent::setClipRect(const Vector4f& vec)
+{
+	GuiComponent::setClipRect(vec);
+	mStaticImage.setClipRect(vec);
+}
+
+bool VideoComponent::showSnapshots()
+{
+	return mConfig.showSnapshotNoVideo || (mConfig.showSnapshotDelay && mConfig.startDelay);
+}
+
+void VideoComponent::recalcLayout()
+{
+	if (mExtraType != ExtraType::EXTRACHILDREN || !getParent())
+		return;
+
+	Vector4f clientRectangle = getParent()->getClientRect();
+	Vector2f newPos = mSourceBounds.xy() * clientRectangle.zw() + clientRectangle.xy();
+	Vector2f newSize = mSourceBounds.zw() * clientRectangle.zw();
+
+	if (mPosition.v2() != newPos)
+		setPosition(newPos.x(), newPos.y());
+
+	if (mSize != newSize)
+	{
+		if (mTargetIsMax)
+			setMaxSize(newSize);
+		else if (mTargetIsMin)
+			setMinSize(newSize);
+		else
+			setResize(newSize);
+	}
 }

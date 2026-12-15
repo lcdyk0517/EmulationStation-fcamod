@@ -1,37 +1,45 @@
-#include <string>
 #include "components/ButtonComponent.h"
-
 #include "resources/Font.h"
 #include "utils/StringUtil.h"
+#include "LocaleES.h"
+#include "TextToSpeech.h"
+#include "Settings.h"
+#include "Window.h"
+#include "utils/HtmlColor.h"
+
+#define TEXT_PADDING Math::max(12, Renderer::getScreenWidth() * 0.014)
 
 ButtonComponent::ButtonComponent(Window* window, const std::string& text, const std::string& helpText, const std::function<void()>& func, bool upperCase) : GuiComponent(window),
-	mBox(window, ThemeData::getMenuTheme()->Icons.button),
-	mFont(Font::get(FONT_SIZE_MEDIUM)), 
+	mBox(window, ThemeData::getMenuTheme()->Button.path),	
 	mFocused(false), 
-	mEnabled(true), 
-	mTextColorFocused(0xFFFFFFFF), mTextColorUnfocused(0x777777FF)
+	mEnabled(true),
+	mMousePressed(false)	
 {
 	auto menuTheme = ThemeData::getMenuTheme();
 
 	mFont = menuTheme->Text.font;
 	mTextColorUnfocused = menuTheme->Text.color;
-	mTextColorFocused = menuTheme->Text.selectedColor;	
+	mTextColorFocused = menuTheme->Text.selectedColor;
 	mColor = menuTheme->Text.color;
 	mColorFocused = menuTheme->Text.selectorColor;
+	mBox.setCornerSize(menuTheme->Button.cornerSize);
 	mRenderNonFocusedBackground = true;
-	
-	if (Renderer::isSmallScreen())
-		mBox.setCornerSize(8, 8);
 
-	setPressedFunc(func);
+	mPressedFunc = func;
 	setText(text, helpText, upperCase);
 	updateImage();
 }
 
 void ButtonComponent::onSizeChanged()
 {
+	GuiComponent::onSizeChanged();
+
 	auto sz = mBox.getCornerSize();
-	mBox.fitTo(mSize, Vector3f::Zero(), Vector2f(-sz.x() * 2, -sz.y() * 2));
+
+	mBox.fitTo(
+		Vector2f(mSize.x() - mPadding.x() - mPadding.z(), mSize.y() - mPadding.y() - mPadding.w()), 
+		Vector3f(mPadding.x(), mPadding.y()), 
+		Vector2f(-sz.x() * 2, -sz.y() * 2));
 }
 
 void ButtonComponent::setPressedFunc(std::function<void()> f)
@@ -41,14 +49,23 @@ void ButtonComponent::setPressedFunc(std::function<void()> f)
 
 bool ButtonComponent::input(InputConfig* config, Input input)
 {
-	if(config->isMappedTo(BUTTON_OK, input) && input.value != 0)
+	if (config->isMappedTo(BUTTON_OK, input) && input.value != 0)
 	{
-		if(mPressedFunc && mEnabled)
+		if (mPressedFunc && mEnabled)
 			mPressedFunc();
+
 		return true;
 	}
 
 	return GuiComponent::input(config, input);
+}
+
+void ButtonComponent::onOpacityChanged()
+{
+	mBox.setOpacity(getOpacity());
+
+	if (mTextCache)
+		mTextCache->setColor(getCurTextColor());
 }
 
 void ButtonComponent::setText(const std::string& text, const std::string& helpText, bool upperCase)
@@ -58,20 +75,29 @@ void ButtonComponent::setText(const std::string& text, const std::string& helpTe
 	
 	mTextCache = std::unique_ptr<TextCache>(mFont->buildTextCache(mText, 0, 0, getCurTextColor()));
 
-	float minWidth = mFont->sizeText("DELETE").x() + 12;
-	setSize(Math::max(mTextCache->metrics.size.x() + 12, minWidth), mTextCache->metrics.size.y());
+	float padding = TEXT_PADDING;
+	float minWidth = mFont->sizeText("DELETE").x() + padding;
+	setSize(Math::max(mTextCache->metrics.size.x() + padding, minWidth), mTextCache->metrics.size.y());
 
 	updateHelpPrompts();
 }
 
 void ButtonComponent::onFocusGained()
 {
+	if (mFocused)
+		return;
+
 	mFocused = true;
 	updateImage();
+
+	TextToSpeech::getInstance()->say(mText, true);
 }
 
 void ButtonComponent::onFocusLost()
 {
+	if (!mFocused)
+		return;
+
 	mFocused = false;
 	updateImage();
 }
@@ -84,17 +110,17 @@ void ButtonComponent::setEnabled(bool enabled)
 
 void ButtonComponent::updateImage()
 {
-	if(!mEnabled || !mPressedFunc)
+	if (!mEnabled || !mPressedFunc)
 	{
-		mBox.setImagePath(ThemeData::getMenuTheme()->Icons.button_filled);
+		mBox.setImagePath(":/button_filled.png");
 		mBox.setCenterColor(0x770000FF);
 		mBox.setEdgeColor(0x770000FF);
 		return;
 	}
 
-	// If a new color has been set.  
-	if (mNewColor) {
-		mBox.setImagePath(ThemeData::getMenuTheme()->Icons.button_filled);
+	if (mNewColor)
+	{
+		mBox.setImagePath(ThemeData::getMenuTheme()->Button.filledPath);
 		mBox.setCenterColor(mModdedColor);
 		mBox.setEdgeColor(mModdedColor);
 		return;
@@ -102,8 +128,7 @@ void ButtonComponent::updateImage()
 
 	mBox.setCenterColor(getCurBackColor());
 	mBox.setEdgeColor(getCurBackColor());
-	mBox.setImagePath(mFocused ? ThemeData::getMenuTheme()->Icons.button_filled : ThemeData::getMenuTheme()->Icons.button);	
-	//mBox.setImagePath(mFocused ? ":/button_filled.png" : ":/button.png");
+	mBox.setImagePath(mFocused ? ThemeData::getMenuTheme()->Button.filledPath : ThemeData::getMenuTheme()->Button.path);
 }
 
 void ButtonComponent::render(const Transform4x4f& parentTrans)
@@ -112,6 +137,27 @@ void ButtonComponent::render(const Transform4x4f& parentTrans)
 
 	if (mRenderNonFocusedBackground || mFocused)
 		mBox.render(trans);
+	else
+	{
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(mPadding.x(), mPadding.y(), mSize.x() - mPadding.x() - mPadding.z(), mSize.y() - mPadding.y() - mPadding.w(), 0x60606025);
+	}
+
+	if (mMousePressed && mIsMouseOver)
+	{
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), 0x00000010, 0x00000010);
+	}
+	else if (mIsMouseOver)
+	{
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), 0xFFFFFF10, 0xFFFFFF10);
+	}
+	else if (Settings::DebugMouse() && mIsMouseOver)
+	{
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), 0xFF000033, 0xFF000033);
+	}
 
 	if(mTextCache)
 	{
@@ -129,18 +175,12 @@ void ButtonComponent::render(const Transform4x4f& parentTrans)
 
 unsigned int ButtonComponent::getCurTextColor() const
 {
-	if(!mFocused)
-		return mTextColorUnfocused;
-	else
-		return mTextColorFocused;
+	return Utils::HtmlColor::applyColorOpacity(mFocused ? mTextColorFocused : mTextColorUnfocused, getOpacity());
 }
 
 unsigned int ButtonComponent::getCurBackColor() const
 {
-	if (!mFocused)
-		return mColor;
-	else
-		return mColorFocused;
+	return Utils::HtmlColor::applyColorOpacity(mFocused ? mColorFocused : mColor, getOpacity());
 }
 
 std::vector<HelpPrompt> ButtonComponent::getHelpPrompts()
@@ -150,11 +190,36 @@ std::vector<HelpPrompt> ButtonComponent::getHelpPrompts()
 	return prompts;
 }
 
-void ButtonComponent::setPadding(const Vector4f padding)
+void ButtonComponent::onPaddingChanged()
 {
-	if (mPadding == padding)
-		return;
-
-	mPadding = padding;
 	onSizeChanged();
 }
+
+bool ButtonComponent::onMouseClick(int button, bool pressed, int x, int y)
+{
+	if (button == 1)
+	{
+		if (pressed)
+		{
+			mMousePressed = true;
+			mWindow->setMouseCapture(this);
+		}
+		else if (mMousePressed)
+		{
+			mWindow->releaseMouseCapture();
+
+			mMousePressed = false;
+
+			if (mIsMouseOver)
+			{
+				if (mPressedFunc && mEnabled)
+					mPressedFunc();
+			}
+		}
+
+		return true;
+	}	
+
+	return false;
+}
+

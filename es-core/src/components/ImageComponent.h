@@ -1,18 +1,22 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_IMAGE_COMPONENT_H
 #define ES_CORE_COMPONENTS_IMAGE_COMPONENT_H
 
-#include "renderers/Renderer.h" 
+#include "renderers/Renderer.h"
 #include "math/Vector2i.h"
 #include "GuiComponent.h"
-#include "resources/TextureResource.h"
-#include "resources/Font.h" 
+#include "ImageIO.h"
+#include "resources/Font.h"
+
+class TextureResource;
+class MaxSizeInfo;
 
 class IPlaylist
 {
 public:
 	virtual std::string getNextItem() = 0;
+	virtual int getDelay() { return 10000; }
+	virtual bool getRotateOnShow() { return false; }
 };
 
 class ImageComponent : public GuiComponent
@@ -21,19 +25,22 @@ public:
 	ImageComponent(Window* window, bool forceLoad = false, bool dynamic = true);
 	virtual ~ImageComponent();
 
-	std::string getValue() const override { return mPath; }
+	std::string getThemeTypeName() override { return "image"; }
 
-	void setDefaultImage(std::string path);
+	std::string getValue() const override { return mPath.empty() ? mDefaultPath : mPath; }
+
+	void setDefaultImage(const std::string& path);
 
 	//Loads the image at the given filepath. Will tile if tile is true (retrieves texture as tiling, creates vertices accordingly).
-	void setImage(std::string path, bool tile = false, MaxSizeInfo maxSize = MaxSizeInfo());
+	virtual void setImage(const std::string& path, bool tile = false, const MaxSizeInfo& maxSize = MaxSizeInfo::Empty, bool checkFileExists = true, bool allowMultiImagePlaylist = true);
+
 	//Loads an image from memory.
 	void setImage(const char* image, size_t length, bool tile = false);
 	//Use an already existing texture.
 	void setImage(const std::shared_ptr<TextureResource>& texture);
 
 	void onSizeChanged() override;
-	void setOpacity(unsigned char opacity) override;
+	void onOpacityChanged() override;
 
 	// Resize the image to fit this size. If one axis is zero, scale that axis to maintain aspect ratio.
 	// If both are non-zero, potentially break the aspect ratio.  If both are zero, no resizing.
@@ -66,7 +73,6 @@ public:
 	void setColorShift(unsigned int color);
 	void setColorShiftEnd(unsigned int color);
 	void setColorGradientHorizontal(bool horizontal);
-
 	virtual void setColor(unsigned int color) { setColorShift(color); }
 
 	void setFlipX(bool flip); // Mirror on the X axis.
@@ -78,49 +84,35 @@ public:
 	Vector2i getTextureSize() const;
 
 	Vector2f getSize() const override;
-
-	bool isVisible() {
-		return mVisible;
-	}
-	void setVisible(bool visible) {
-		mVisible = visible;
-	}
+	void	 setSize(float w, float h) override;
+	void	 setSize(const Vector2f& size) override { setSize(size.x(), size.y()); }
 
 	bool hasImage();
 
 	void render(const Transform4x4f& parentTrans) override;
 
-	void setAllowAsync(bool async) { mAllowAsync = async; };
-	void setAllowFading(bool fade) { mAllowFading = fade; };
-	void setMirroring(Vector2f mirror) { mMirror = mirror; };
-
 	virtual void applyTheme(const std::shared_ptr<ThemeData>& theme, const std::string& view, const std::string& element, unsigned int properties) override;
 
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
+	void setAllowFading(bool fade) { mAllowFading = fade; };
+	void setMirroring(Vector2f mirror) { mReflection = mirror; };
+
 	std::shared_ptr<TextureResource> getTexture() { return mTexture; };
 
-	const MaxSizeInfo getMaxSizeInfo() 
-	{
-		if (mTargetSize == Vector2f(0, 0))
-			return MaxSizeInfo(mSize, mTargetIsMax);
-		
-		return MaxSizeInfo(mTargetSize, mTargetIsMax);		
-	};
-
-	void setPadding(const Vector4f padding) { mPadding = padding; updateVertices(); }
-
+	const MaxSizeInfo getMaxSizeInfo();
 	void setHorizontalAlignment(Alignment align) { mHorizontalAlignment = align; }
 	void setVerticalAlignment(Alignment align) { mVerticalAlignment = align; }
 
 	float getRoundCorners() { return mRoundCorners; }
-	void setRoundCorners(float value) { mRoundCorners = value; }
+	void setRoundCorners(float value);
 
-	virtual void onShow() override;
-	virtual void onHide() override;
-	virtual void update(int deltaTime);
+	void onShow() override;
+	void onHide() override;
+	void update(int deltaTime) override;
+	void onPaddingChanged() override;
 
-	void setPlaylist(std::shared_ptr<IPlaylist> playList);
+	void setPlaylist(std::shared_ptr<IPlaylist> playList, bool selectFirst = true);
 
 	std::string getImagePath() { return mPath; }
 	bool isTiled();
@@ -128,20 +120,40 @@ public:
 	bool isLinear() { return mLinear; }
 	void setIsLinear(bool value) { mLinear = value; }
 
-private:
+	ThemeData::ThemeElement::Property getProperty(const std::string name) override;
+	void setProperty(const std::string name, const ThemeData::ThemeElement::Property& value) override;
+	void setTargetIsMax() { mTargetIsMax = true; }
+	bool getTargetIsMax() { return mTargetIsMax; }
+
+	void setSaturation(float saturation);
+	void setCustomShader(const Renderer::ShaderInfo& customShader);
+
+	Vector2f& getTargetSize() { return mTargetSize; }
+
+protected:
+	std::shared_ptr<TextureResource> mTexture;
+	bool mTextureLoaded;
+
+	std::shared_ptr<TextureResource> mLoadingTexture;
+	bool mLoadingTextureLoaded;
+	
 	Vector2f mTargetSize;
 
+	void	recalcLayout() override;
+
+private:
 	bool mFlipX, mFlipY, mTargetIsMax, mTargetIsMin;
 
 	// Calculates the correct mSize from our resizing information (set by setResize/setMaxSize).
 	// Used internally whenever the resizing parameters or texture change.
-	void resize();
 
 	Renderer::Vertex mVertices[4];
-//	GLubyte mColors[6*4];
 
 	void updateVertices();
-//	void updateColors();
+	void updateColors();
+	void updateRoundCorners();
+	bool watchTextureLoading();
+
 	void fadeIn(bool textureLoaded);
 
 	unsigned int mColorShift;
@@ -150,36 +162,46 @@ private:
 
 	std::string mDefaultPath;
 
-	std::shared_ptr<TextureResource> mTexture;
 	unsigned char			mFadeOpacity;
-
 	bool					mFading;
 	bool					mForceLoad;
 	bool					mDynamic;
 	bool					mRotateByTargetSize;
-	bool					mVisible;
-	bool					mAllowFading;
-	bool					mAllowAsync;
-	float					mRoundCorners;
 
 	Vector2f mTopLeftCrop;
-	Vector2f mBottomRightCrop;	
+	Vector2f mBottomRightCrop;
 
-	Vector2f mMirror;
+	Vector2f mReflection;
 	bool     mReflectOnBorders;
+	bool	 mSharedTexture;
+	bool mAllowFading;
 
 	std::string mPath;
-	std::shared_ptr<TextureResource> mLoadingTexture;
 
-	Vector4f	mPadding;
 	Alignment mHorizontalAlignment;
 	Alignment mVerticalAlignment;
 
-	bool mShowing;
+	float mRoundCorners;
+	float mSaturation;
+
+	Renderer::ShaderInfo mCustomShader;
+	bool				 mCustomShaderEnabled;
+	
 	std::shared_ptr<IPlaylist> mPlaylist;
+	std::unique_ptr<AnimatedImage> mAnimatedImage;
+	bool mAnimationTiled = false;
+	MaxSizeInfo mAnimationMaxSize = MaxSizeInfo::Empty;
+	std::map<std::string, std::shared_ptr<TextureResource>> mPlaylistCache;
+
 	float mPlaylistTimer;
 
-	bool mLinear;
+	bool mLinear;	
+
+	std::vector<Renderer::Vertex>	mRoundCornerStencil;
+
+protected:
+	virtual void resize();
+	bool mCheckClipping;
 };
 
 #endif // ES_CORE_COMPONENTS_IMAGE_COMPONENT_H

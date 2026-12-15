@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 
 #include <mutex>
@@ -22,7 +21,9 @@ public:
 
 private:
 	NinePatchComponent* mFrame;
+	TextComponent*		mIcon;
 	TextComponent*		mLabel;
+	TextComponent*		mValue;
 
 	int mVolume;
 

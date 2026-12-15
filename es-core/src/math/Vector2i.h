@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_MATH_VECTOR2I_H
 #define ES_CORE_MATH_VECTOR2I_H
@@ -8,8 +7,8 @@
 class Vector2i
 {
 public:
+	Vector2i() { mX = 0; mY = 0; }
 
-	         Vector2i()                                            { }
 	         Vector2i(const int _i)               : mX(_i), mY(_i) { }
 	         Vector2i(const int _x, const int _y) : mX(_x), mY(_y) { }
 
@@ -49,6 +48,8 @@ public:
 	static const Vector2i Zero () { return { 0, 0 }; }
 	static const Vector2i UnitX() { return { 1, 0 }; }
 	static const Vector2i UnitY() { return { 0, 1 }; }
+
+	inline bool empty() { return mX == 0 && mY == 0; }
 
 private:
 

@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_GUIS_GUI_DETECT_DEVICE_H
 #define ES_CORE_GUIS_GUI_DETECT_DEVICE_H

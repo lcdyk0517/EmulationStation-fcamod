@@ -1,10 +1,9 @@
-#include <string>
 #include "ContentInstaller.h"
 #include "Window.h"
 #include "components/AsyncNotificationComponent.h"
 #include "utils/StringUtil.h"
 #include "ApiSystem.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 
 #define ICONINDEX _U("\uF019 ")
 
@@ -12,6 +11,7 @@ ContentInstaller*						ContentInstaller::mInstance = nullptr;
 std::mutex								ContentInstaller::mLock;
 std::list<std::pair<int, std::string>>	ContentInstaller::mQueue;
 std::list<std::pair<int, std::string>>	ContentInstaller::mProcessingQueue;
+std::list<IContentInstalledNotify*>		ContentInstaller::mNotification;
 
 void ContentInstaller::Enqueue(Window* window, ContentType type, const std::string contentName)
 {
@@ -33,6 +33,21 @@ void ContentInstaller::Enqueue(Window* window, ContentType type, const std::stri
 	mInstance->updateNotificationComponentTitle(true);
 }
 
+bool ContentInstaller::IsInQueue(ContentType type, const std::string contentName)
+{
+	std::unique_lock<std::mutex> lock(mLock);
+
+	for (auto item : mProcessingQueue)
+		if (item.first == type && item.second == contentName)
+			return true;
+
+	for (auto item : mQueue)
+		if (item.first == type && item.second == contentName)
+			return true;
+
+	return false;
+}
+
 ContentInstaller::ContentInstaller(Window* window)
 {
 	mInstance = this;
@@ -42,17 +57,16 @@ ContentInstaller::ContentInstaller(Window* window)
 
 	mWindow = window;
 
-	mWndNotification = new AsyncNotificationComponent(window, false);	
-	mWindow->registerNotificationComponent(mWndNotification);
-	
+	mWndNotification = mWindow->createAsyncNotificationComponent();
 	mHandle = new std::thread(&ContentInstaller::threadUpdate, this);
 }
 
 ContentInstaller::~ContentInstaller()
 {
 	mHandle = nullptr;
-	mWindow->unRegisterNotificationComponent(mWndNotification);
-	delete mWndNotification;
+
+	mWndNotification->close();
+	mWndNotification = nullptr;
 }
 
 void ContentInstaller::updateNotificationComponentTitle(bool incQueueSize)
@@ -93,11 +107,11 @@ void ContentInstaller::threadUpdate()
 {
 	mCurrent = 0;
 
+	// Wait for an event to say there is something in the queue
+	std::unique_lock<std::mutex> lock(mLock);
+
 	while (true)
 	{
-		// Wait for an event to say there is something in the queue
-		std::unique_lock<std::mutex> lock(mLock);
-
 		if (mQueue.empty())
 			break;
 
@@ -111,30 +125,153 @@ void ContentInstaller::threadUpdate()
 		lock.unlock();
 
 		std::pair<std::string, int> updateStatus;
+		bool success = false;
 
-		if (data.first == ContentType::CONTENT_THEME)
+		if (data.first == ContentType::CONTENT_THEME_INSTALL)
 		{
-			updateStatus = ApiSystem::installTheme(data.second, [this](const std::string info)
+			updateStatus = ApiSystem::getInstance()->installBatoceraTheme(data.second, [this](const std::string info)
 			{
 				updateNotificationComponentContent(info);
 			});
 
 			if (updateStatus.second == 0)
+			{
+				success = true;
 				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("THEME INSTALLED SUCCESSFULLY"));
+			}
 			else
 			{
 				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
 				mWindow->displayNotificationMessage(ICONINDEX + error);
 			}
 
-		}	
+		}
+		else if (data.first == ContentType::CONTENT_THEME_UNINSTALL)
+		{
+			updateStatus = ApiSystem::getInstance()->uninstallBatoceraTheme(data.second, [this](const std::string info)
+			{
+				updateNotificationComponentContent(info);
+			});
+
+			if (updateStatus.second == 0)
+			{
+				success = true;
+				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("THEME UNINSTALLED SUCCESSFULLY"));
+			}
+			else
+			{
+				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
+				mWindow->displayNotificationMessage(ICONINDEX + error);
+			}
+
+		}
+		else if (data.first == ContentType::CONTENT_BEZEL_INSTALL)
+		{
+			updateStatus = ApiSystem::getInstance()->installBatoceraBezel(data.second, [this](const std::string info)
+			{
+				updateNotificationComponentContent(info);
+			});
+
+			if (updateStatus.second == 0)
+			{
+				success = true;
+				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("BEZELS INSTALLED SUCCESSFULLY"));
+			}
+			else
+			{
+				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
+				mWindow->displayNotificationMessage(ICONINDEX + error);
+			}
+		}
+		else if (data.first == ContentType::CONTENT_BEZEL_UNINSTALL)
+		{
+			updateStatus = ApiSystem::getInstance()->uninstallBatoceraBezel(data.second, [this](const std::string info)
+			{
+				updateNotificationComponentContent(info);
+			});
+
+			if (updateStatus.second == 0)
+			{
+				success = true;
+				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("BEZELS UNINSTALLED SUCCESSFULLY"));
+			}
+			else
+			{
+				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
+				mWindow->displayNotificationMessage(ICONINDEX + error);
+			}
+		}
+		else if (data.first == ContentType::CONTENT_STORE_INSTALL)
+		{
+			updateStatus = ApiSystem::getInstance()->installBatoceraStorePackage(data.second, [this](const std::string info)
+			{
+				updateNotificationComponentContent(info);
+			});
+
+			if (updateStatus.second == 0)
+			{
+				success = true;
+				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("PACKAGE INSTALLED SUCCESSFULLY"));
+			}
+			else
+			{
+				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
+				mWindow->displayNotificationMessage(ICONINDEX + error);
+			}
+		}
+		else if (data.first == ContentType::CONTENT_STORE_UNINSTALL)
+		{
+			updateStatus = ApiSystem::getInstance()->uninstallBatoceraStorePackage(data.second, [this](const std::string info)
+			{
+				updateNotificationComponentContent(info);
+			});
+
+			if (updateStatus.second == 0)
+			{
+				success = true;
+				mWindow->displayNotificationMessage(ICONINDEX + data.second + " : " + _("PACKAGE REMOVED SUCCESSFULLY"));
+			}
+			else
+			{
+				std::string error = _("AN ERROR OCCURRED") + std::string(": ") + updateStatus.first;
+				mWindow->displayNotificationMessage(ICONINDEX + error);
+			}
+		}
+
+		OnContentInstalled(data.first, data.second, success);
 
 		lock.lock();
 		mProcessingQueue.remove(data);
 	}
 
-	std::unique_lock<std::mutex> lock(mLock);
-
 	delete this;
 	mInstance = nullptr;
+}
+
+void ContentInstaller::OnContentInstalled(int contentType, std::string contentName, bool success)
+{
+	std::unique_lock<std::mutex> lock(mLock);
+
+	for (IContentInstalledNotify* n : mNotification)
+		n->OnContentInstalled(contentType, contentName, success);
+}
+
+void ContentInstaller::RegisterNotify(IContentInstalledNotify* instance)
+{
+	std::unique_lock<std::mutex> lock(mLock);
+	mNotification.push_back(instance);
+}
+
+void ContentInstaller::UnregisterNotify(IContentInstalledNotify* instance)
+{
+	std::unique_lock<std::mutex> lock(mLock);
+
+	for (auto it = mNotification.cbegin(); it != mNotification.cend(); it++)
+	{
+		if ((*it) == instance)
+		{
+			mNotification.erase(it);
+			return;
+		}
+	}
 }

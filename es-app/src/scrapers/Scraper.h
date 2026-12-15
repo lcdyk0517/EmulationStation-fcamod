@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_SCRAPERS_SCRAPER_H
 #define ES_APP_SCRAPERS_SCRAPER_H
@@ -10,76 +9,72 @@
 #include <memory>
 #include <queue>
 #include <utility>
+#include <set>
 #include <assert.h>
-
-#define MAX_SCRAPER_RESULTS 7
+#include "FileData.h"
 
 class FileData;
 class SystemData;
+class MDResolveHandle;
 
 struct ScraperSearchParams
 {
-	ScraperSearchParams() { overWriteMedias = true; }
+	ScraperSearchParams()
+	{ 
+		overWriteMedias = true; 
+		isManualScrape = false;
+	}
 
 	SystemData* system;
 	FileData* game;
 
+	bool isManualScrape;
 	bool overWriteMedias;
 	std::string nameOverride;
+
+	std::string getGameName()
+	{
+		return "[" + game->getSystemName() + "] " + game->getName();
+	}
+};
+
+struct ScraperSearchItem
+{
+	ScraperSearchItem() {};
+	ScraperSearchItem(const std::string url) { this->url = url; };
+	ScraperSearchItem(const std::string url, const std::string format) { this->url = url; this->format = format; };
+
+	std::string url;
+	std::string format;
 };
 
 struct ScraperSearchResult
 {
-	ScraperSearchResult() : mdl(GAME_METADATA) {};
+	ScraperSearchResult() : mdl(GAME_METADATA) { };
+	ScraperSearchResult(std::string scraperName) : mdl(GAME_METADATA) { scraper = scraperName; };
 
-	MetaDataList mdl;
-	std::string imageUrl;
-	std::string thumbnailUrl;
-	std::string videoUrl;
-	std::string marqueeUrl;
+	MetaDataList	mdl;
+	std::string		p2k;
+	std::string		scraper;
 
-	bool hadMedia()
+	std::map<MetaDataId, ScraperSearchItem> urls;
+
+	bool hasMedia()
 	{
-		return !imageUrl.empty() || !thumbnailUrl.empty() || !videoUrl.empty() || !marqueeUrl.empty();
+		for (auto url : urls)
+			if (!url.second.url.empty())
+				return true;
+
+		return false;
 	}
 
-	// Needed to pre-set the image type
-	std::string imageType;
+	std::unique_ptr<MDResolveHandle> resolveMetaDataAssets(const ScraperSearchParams& search);
 };
-
-// So let me explain why I've abstracted this so heavily.
-// There are two ways I can think of that you'd want to write a scraper.
-
-// 1. Do some HTTP request(s) -> process it -> return the results
-// 2. Do some local filesystem queries (an offline scraper) -> return the results
-
-// The first way needs to be asynchronous while it's waiting for the HTTP request to return.
-// The second doesn't.
-
-// It would be nice if we could write it like this:
-// search = generate_http_request(searchparams);
-// wait_until_done(search);
-// ... process search ...
-// return results;
-
-// We could do this if we used threads.  Right now ES doesn't because I'm pretty sure I'll fuck it up,
-// and I'm not sure of the performance of threads on the Pi (single-core ARM).
-// We could also do this if we used coroutines.  
-// I can't find a really good cross-platform coroutine library (x86/64/ARM Linux + Windows), 
-// and I don't want to spend more time chasing libraries than just writing it the long way once.
-
-// So, I did it the "long" way.
-// ScraperSearchHandle - one logical search, e.g. "search for mario"
-// ScraperRequest - encapsulates some sort of asynchronous request that will ultimately return some results
-// ScraperHttpRequest - implementation of ScraperRequest that waits on an HttpReq, then processes it with some processing function.
-
-
-// a scraper search gathers results from (potentially multiple) ScraperRequests
 
 class ScraperRequest : public AsyncHandle
 {
 public:
-	ScraperRequest(std::vector<ScraperSearchResult>& resultsWrite);
+	ScraperRequest(std::vector<ScraperSearchResult>& resultsWrite) : mResults(resultsWrite) {};
 
 	// returns "true" once we're done
 	virtual void update() = 0;
@@ -92,48 +87,79 @@ protected:
 class ScraperHttpRequest : public ScraperRequest
 {
 public:
-	ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url);
+	ScraperHttpRequest(std::vector<ScraperSearchResult>& resultsWrite, const std::string& url, HttpReqOptions* options = nullptr);
 	~ScraperHttpRequest();
 
+	std::string getDependencyResponse(const std::string& id) const;
+
 	virtual void update() override;
+	virtual bool retryOn249() { return true; }
+	virtual bool isNotFound(HttpReq::Status status) { return status == HttpReq::REQ_404_NOTFOUND; }
 
 protected:
-	virtual bool process(HttpReq* request, std::vector<ScraperSearchResult>& results) = 0;
+	virtual bool process(const std::string& response, std::vector<ScraperSearchResult>& results) = 0;
+	virtual void preProcess(const std::string& response) { }
 
 private:
 	HttpReq* mRequest;
+	HttpReqOptions mOptions;
 	int	mRetryCount;
+
+	int mOverQuotaPendingTime;
+	int mOverQuotaRetryDelay;
+	int mOverQuotaRetryCount;
+
+	std::map<std::string, std::string> mResponses;
+	std::string mDependencyId;
+
+protected:
+	std::string mUrl;
+	std::queue<std::pair<std::string, std::string>> mDependencyQueue;
 };
 
 // a request to get a list of results
 class ScraperSearchHandle : public AsyncHandle
 {
+	friend class Scraper;
+
 public:
 	ScraperSearchHandle();
 
-	void update();
+	virtual void update();
 	inline const std::vector<ScraperSearchResult>& getResults() const { assert(mStatus != ASYNC_IN_PROGRESS); return mResults; }
 
 protected:
-	friend std::unique_ptr<ScraperSearchHandle> startScraperSearch(const ScraperSearchParams& params);
-
-	std::queue< std::unique_ptr<ScraperRequest> > mRequestQueue;
+	std::queue<std::unique_ptr<ScraperRequest>> mRequestQueue;
 	std::vector<ScraperSearchResult> mResults;
 };
-
-// will use the current scraper settings to pick the result source
-std::unique_ptr<ScraperSearchHandle> startScraperSearch(const ScraperSearchParams& params);
-
-// returns a list of valid scraper names
-std::vector<std::string> getScraperList();
-
-// returns true if the scraper configured in the settings is still valid
-bool isValidConfiguredScraper();
 
 typedef void (*generate_scraper_requests_func)(const ScraperSearchParams& params, std::queue< std::unique_ptr<ScraperRequest> >& requests, std::vector<ScraperSearchResult>& results);
 
 // -------------------------------------------------------------------------
 
+class ImageDownloadHandle : public AsyncHandle
+{
+public:
+	ImageDownloadHandle(const std::string& url, const std::string& path, int maxWidth, int maxHeight);
+	~ImageDownloadHandle();
+
+	void update() override;
+
+	virtual int getPercent();
+	std::string getImageFileName() { return mSavePath; }
+
+private:
+	HttpReq* mRequest;
+
+	int	mRetryCount;
+	int mOverQuotaPendingTime;
+	int mOverQuotaRetryDelay;
+	int mOverQuotaRetryCount;
+
+	std::string mSavePath;
+	int mMaxWidth;
+	int mMaxHeight;
+};
 
 
 // Meta data asset downloading stuff.
@@ -157,13 +183,15 @@ public:
 		return mPercent;
 	}
 
+	std::unique_ptr<ImageDownloadHandle> downloadImageAsync(const std::string& url, const std::string& saveAs, bool resize = true);
+
 private:
 	ScraperSearchResult mResult;
 
 	class ResolvePair
 	{	
 	public:
-		ResolvePair(std::function<std::unique_ptr<AsyncHandle>()> _invoker, std::function<void()> _function, std::string _name, std::string _source)
+		ResolvePair(std::function<std::unique_ptr<ImageDownloadHandle>()> _invoker, std::function<void(ImageDownloadHandle* result)> _function, std::string _name, std::string _source)
 		{
 			func = _invoker;
 			onFinished = _function;
@@ -176,14 +204,14 @@ private:
 			handle = func();
 		}
 	
-		std::function<void()> onFinished;
+		std::function<void(ImageDownloadHandle* result)> onFinished;
 		std::string name;
 		std::string source;
 
-		std::unique_ptr<AsyncHandle> handle;
+		std::unique_ptr<ImageDownloadHandle> handle;
 
 	private:
-		std::function<std::unique_ptr<AsyncHandle>()> func;
+		std::function<std::unique_ptr<ImageDownloadHandle>()> func;
 	};
 
 	std::vector<ResolvePair*> mFuncs;
@@ -192,34 +220,67 @@ private:
 	int mPercent;
 };
 
-class ImageDownloadHandle : public AsyncHandle
+class Scraper
 {
 public:
-	ImageDownloadHandle(const std::string& url, const std::string& path, int maxWidth, int maxHeight);
-	~ImageDownloadHandle();
+	enum ScraperMediaSource
+	{
+		Screenshot = 1,
+		Video = 2,
+		Marquee = 3,
+		Box2d = 4,
+		Box3d = 5,
+		FanArt = 6,
+		TitleShot = 7,
+		Cartridge = 8,
+		Map = 9,
+		Manual = 10,
+		Wheel = 11,
+		Mix = 12,
+		BoxBack = 13,
+		Magazine = 14,
+		PadToKey = 15,
+		Ratings = 16,
+		Bezel_16_9 = 17,
+		ShortTitle = 18,
+		Region = 19,
+		WheelHD = 20,
+	};
 
-	void update() override;
+	static std::vector<std::pair<std::string, Scraper*>> scrapers;
+	
+	static Scraper* getScraper(const std::string name = "");
+	static std::string getScraperName(Scraper* scraper);
+	
+	static int getScraperIndex(const std::string& name);
+	static std::string getScraperNameFromIndex(int index);
 
-	virtual int getPercent();
+	static std::vector<std::string> getScraperList();
+	static bool isValidConfiguredScraper();
 
-private:
-	HttpReq* mRequest;
-	int	mRetryCount;
+	//About the same as "~/.emulationstation/downloaded_images/[system_name]/[game_name].[url's extension]".
+	//Will create the "downloaded_images" and "subdirectory" directories if they do not exist.
+	static std::string getSaveAsPath(FileData* game, const MetaDataId metadataId, const std::string& url);
 
-	std::string mSavePath;
-	int mMaxWidth;
-	int mMaxHeight;
+	virtual	bool isSupportedPlatform(SystemData* system) = 0;
+	virtual const std::set<ScraperMediaSource>& getSupportedMedias() = 0;
+
+	virtual	bool hasMissingMedia(FileData* file);
+	virtual	bool hasAnyMedia(FileData* file);
+
+	std::unique_ptr<ScraperSearchHandle> search(const ScraperSearchParams& params);
+
+	virtual	int getThreadCount(std::string &result) {
+		return 1;
+	}
+
+	bool isMediaSupported(const ScraperMediaSource& md);
+
+protected:
+	virtual void generateRequests(const ScraperSearchParams& params,
+		std::queue<std::unique_ptr<ScraperRequest>>& requests,
+		std::vector<ScraperSearchResult>& results) = 0;
 };
-
-//About the same as "~/.emulationstation/downloaded_images/[system_name]/[game_name].[url's extension]".
-//Will create the "downloaded_images" and "subdirectory" directories if they do not exist.
-std::string getSaveAsPath(const ScraperSearchParams& params, const std::string& suffix, const std::string& url);
-
-//Will resize according to Settings::getInt("ScraperResizeWidth") and Settings::getInt("ScraperResizeHeight").
-std::unique_ptr<ImageDownloadHandle> downloadImageAsync(const std::string& url, const std::string& saveAs);
-
-// Resolves all metadata assets that need to be downloaded.
-std::unique_ptr<MDResolveHandle> resolveMetaDataAssets(const ScraperSearchResult& result, const ScraperSearchParams& search);
 
 //You can pass 0 for maxWidth or maxHeight to automatically keep the aspect ratio.
 //Will overwrite the image at [path] with the new resized one.

@@ -1,308 +1,232 @@
-#include <string>
 #include "views/SystemView.h"
 
 #include "animations/LambdaAnimation.h"
 #include "guis/GuiMsgBox.h"
-#include "guis/GuiSettings.h"
 #include "views/UIModeController.h"
 #include "views/ViewController.h"
 #include "Log.h"
+#include "Scripting.h"
 #include "Settings.h"
 #include "SystemData.h"
-#include "CollectionSystemManager.h"
 #include "Window.h"
+#include "LocaleES.h"
+#include "ApiSystem.h"
+#include "SystemConf.h"
+#include "guis/GuiMenu.h"
 #include "AudioManager.h"
+#include "Log.h"
 #include "components/VideoComponent.h"
 #include "components/VideoVlcComponent.h"
-#include <random>
-#include "guis/GuiTextEditPopupKeyboard.h"
+#include "guis/GuiNetPlay.h"
+#include "SystemRandomPlaylist.h"
+#include "playlists/M3uPlaylist.h"
+#include "CollectionSystemManager.h"
+#include "resources/TextureDataManager.h"
 #include "guis/GuiTextEditPopup.h"
+#include "guis/GuiTextEditPopupKeyboard.h"
+#include "TextToSpeech.h"
+#include "BindingManager.h"
+#include "guis/GuiRetroAchievements.h"
+#include "components/CarouselComponent.h"
+#include "watchers/NetworkStateWatcher.h"
 
-// buffer values for scrolling velocity (left, stopped, right)
-const int logoBuffersLeft[] = { -5, -2, -1 };
-const int logoBuffersRight[] = { 1, 2, 5 };
-
-SystemView::SystemView(Window* window) : IList<SystemViewData, SystemData*>(window, LIST_SCROLL_STYLE_SLOW, LIST_ALWAYS_LOOP),
-										 mViewNeedsReload(true),
-										 mSystemInfo(window, "SYSTEM INFO", Font::get(FONT_SIZE_SMALL), 0x33333300, ALIGN_CENTER)
+SystemView::SystemView(Window* window) : GuiComponent(window),
+	mViewNeedsReload(true),
+	mSystemInfo(window, _("SYSTEM INFO"), Font::get(FONT_SIZE_SMALL), 0x33333300, ALIGN_CENTER), mYButton("y")
 {
+	mExtraTransitionSpeed = 500.0f;
+	mExtraTransitionHorizontal = false;
+
 	mCamOffset = 0;
 	mExtrasCamOffset = 0;
 	mExtrasFadeOpacity = 0.0f;
-	mLastSystem = nullptr;
+	mExtrasFadeMove = 0.0f;
 	mScreensaverActive = false;
 	mDisable = false;
-	mShowing = false;
 	mLastCursor = 0;
-	mStaticBackground = nullptr;
-	mStaticVideoBackground = nullptr;
 	mExtrasFadeOldCursor = -1;
-	
+
+	mSystemInfoDelay = 2000;
+	mSystemInfoCountOnly = false;
+
+	mLockCamOffsetChanges = false;
+	mLockExtraChanges = false;
+	mPressedCursor = -1;
+	mPressedPoint = Vector2i(-1, -1);
+
 	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
 	populate();
+	WatchersManager::RegisterNotify(this);
 }
 
 SystemView::~SystemView()
 {
-	if (mStaticVideoBackground != nullptr)
-	{
-		delete mStaticVideoBackground;
-		mStaticVideoBackground = nullptr;
-	}
+	WatchersManager::UnregisterNotify(this);
+	mCarousel.attach(nullptr);
 
-	if (mStaticBackground != nullptr)
-	{
-		delete mStaticBackground;
-		mStaticBackground = nullptr;
-	}
+	for (auto sb : mStaticBackgrounds)
+		delete sb;
 
+	mStaticBackgrounds.clear();
 	clearEntries();
 }
 
 void SystemView::clearEntries()
 {
-	for (int i = 0; i < mEntries.size(); i++)
+	for (auto& entry : mEntries)
 	{
-		for (auto extra : mEntries[i].data.backgroundExtras)
+		setExtraRequired(entry, false);
+
+		for (auto extra : entry.backgroundExtras)
 			delete extra;
 
-		mEntries[i].data.backgroundExtras.clear();
+		entry.backgroundExtras.clear();
 	}
 
 	mEntries.clear();
+	mCarousel.clear();
 }
 
-class SystemRandomPlaylist : public IPlaylist
+void SystemView::reloadTheme(SystemData* system)
 {
-public:
-	enum PlaylistType
+	auto carousel = mCarousel.asCarousel();
+	if (carousel == nullptr)
 	{
-		IMAGE,
-		THUMBNAIL,
-		MARQUEE,
-		VIDEO
-	};
+		mCarousel.attach(nullptr);
 
-	SystemRandomPlaylist(SystemData* system, PlaylistType type) : mMt19937(mRandomDevice())
-	{
-		mFirstRun = true;
-		mSystem = system;
-		mType = type;
+		mViewNeedsReload = true;
+		populate();
+
+		goToSystem(system, false);
+		return;
 	}
+
+	const std::shared_ptr<ThemeData>& theme = system->getTheme();
+	getViewElements(theme);
+
+	int idx = -1;
+	for (int i = 0; i < mEntries.size(); i++)
+	{
+		if (mEntries[i].object == system)
+		{
+			idx = i;
+			break;
+		}
+	}
+
+	if (idx < 0)
+		return;
+
+	auto logo = carousel->getLogo(idx);
+	if (logo != nullptr)
+	{
+		if (logo->isKindOf<TextComponent>())
+			logo->applyTheme(theme, "system", "logoText", ThemeFlags::FONT_PATH | ThemeFlags::FONT_SIZE | ThemeFlags::COLOR | ThemeFlags::FORCE_UPPERCASE | ThemeFlags::LINE_SPACING | ThemeFlags::TEXT);
+		else if (logo->isKindOf<ImageComponent>())
+			logo->applyTheme(theme, "system", "logo", ThemeFlags::COLOR | ThemeFlags::ALIGNMENT | ThemeFlags::VISIBLE);
+	}
+
+	loadExtras(system);	
+}
+
+void SystemView::loadExtras(SystemData* system)
+{
+	auto it = std::find_if(mEntries.begin(), mEntries.end(), [system](const SystemViewData& ss) { return ss.object == system; });
+	if (it != mEntries.cend())
+	{
+		// delete any existing extras
+		for (auto extra : it->backgroundExtras)
+			delete extra;
+
+		it->backgroundExtras.clear();
+	}
+
+	// make background extras
+	auto extras = ThemeData::makeExtras(system->getTheme(), "system", mWindow);
+	for (auto extra : extras)
+	{
+		if (extra->isKindOf<VideoComponent>())
+		{
+			auto elem = system->getTheme()->getElement("system", extra->getTag(), "video");
+			if (elem != nullptr && elem->has("path") && Utils::String::startsWith(elem->get<std::string>("path"), "{random"))
+				((VideoComponent*)extra)->setPlaylist(std::make_shared<SystemRandomPlaylist>(system, SystemRandomPlaylist::VIDEO));
+			else if (elem != nullptr && elem->has("path") && Utils::String::toLower(Utils::FileSystem::getExtension(elem->get<std::string>("path"))) == ".m3u")
+				((VideoComponent*)extra)->setPlaylist(std::make_shared<M3uPlaylist>(elem->get<std::string>("path")));
+
+			continue;
+		}
 		
-	std::string getNextItem()
-	{
-		if (mFirstRun)
+		if (extra->isKindOf<ImageComponent>())
 		{
-			std::vector<FileData*> files = mSystem->getRootFolder()->getFilesRecursive(GAME, false);
-
-			for (auto file : files)
+			auto elem = system->getTheme()->getElement("system", extra->getTag(), "image");
+			if (elem != nullptr && elem->has("path") && Utils::String::startsWith(elem->get<std::string>("path"), "{random"))
 			{
-				switch (mType)
-				{
-				case IMAGE:
-					if (!file->getImagePath().empty())
-						mPaths.push_back(file->getImagePath());
-					break;
+				std::string src = elem->get<std::string>("path");
 
-				case THUMBNAIL:
-					if (!file->getThumbnailPath().empty())
-						mPaths.push_back(file->getThumbnailPath());
-					break;
+				SystemRandomPlaylist::PlaylistType type = SystemRandomPlaylist::IMAGE;
 
-				case MARQUEE:
-					if (!file->getMarqueePath().empty())
-						mPaths.push_back(file->getMarqueePath());
-					break;
+				if (src == "{random:thumbnail}")
+					type = SystemRandomPlaylist::THUMBNAIL;
+				else if (src == "{random:marquee}")
+					type = SystemRandomPlaylist::MARQUEE;
+				else if (src == "{random:fanart}")
+					type = SystemRandomPlaylist::FANART;
+				else if (src == "{random:titleshot}")
+					type = SystemRandomPlaylist::TITLESHOT;
 
-				case VIDEO:
-					if (!file->getVideoPath().empty())
-						mPaths.push_back(file->getVideoPath());
-					break;
-				}
+				((ImageComponent*)extra)->setPlaylist(std::make_shared<SystemRandomPlaylist>(system, type));
 			}
-
-			if (mPaths.size() > 0)
-				mUniformDistribution = std::uniform_int_distribution<int>(0, mPaths.size() - 1);
-
-			mFirstRun = false;
 		}
-
-		if (mPaths.size() > 0)
-		{
-			int idx = mUniformDistribution(mMt19937);
-			if (idx >= 0 && idx < mPaths.size() && Utils::FileSystem::exists(mPaths[idx]))						
-				return mPaths[idx];
-
-			// File not found ? Try the next file...
-			int stopidx = idx;
-
-			idx++;
-			if (idx >= mPaths.size())
-				idx = 0;
-
-			while (idx != stopidx && idx < mPaths.size() && !Utils::FileSystem::exists(mPaths[idx]))
-			{			
-				idx++;
-				if (idx >= mPaths.size())
-					idx = 0;
-			}
-
-			if (idx >= 0 && idx < mPaths.size() && Utils::FileSystem::exists(mPaths[idx]))
-				return mPaths[idx];
-		}
-
-		return "";
 	}
-	
-private:
-	SystemData*		mSystem;
-	bool			mFirstRun;
-	PlaylistType	mType;
 
-	std::vector<std::string> mPaths;
+	// sort the extras by z-index
+	std::stable_sort(extras.begin(), extras.end(), [](GuiComponent* a, GuiComponent* b) { return b->getZIndex() > a->getZIndex(); });
 
-	std::random_device	mRandomDevice;
-	std::mt19937		mMt19937;
-	std::uniform_int_distribution<int> mUniformDistribution;
-};
+	if (it == mEntries.cend())
+	{
+		SystemViewData data;
+		data.object = system;
+		data.backgroundExtras = extras;
+		mEntries.push_back(data);
+	}
+	else
+		it->backgroundExtras = extras;
+
+	SystemRandomPlaylist::resetCache();
+}
+
 
 void SystemView::populate()
 {
+	TextureLoader::paused = true;
+
 	clearEntries();
 
-	for(auto it = SystemData::sSystemVector.cbegin(); it != SystemData::sSystemVector.cend(); it++)
+	for (auto system : SystemData::sSystemVector)
 	{
-		const std::shared_ptr<ThemeData>& theme = (*it)->getTheme();
-
-		if(mViewNeedsReload)
-			getViewElements(theme);
-
-		if (!(*it)->isVisible())
+		const std::shared_ptr<ThemeData>& theme = system->getTheme();
+		if (theme == nullptr)
 			continue;
 
-		Entry e;
-		e.name = (*it)->getName();
-		e.object = *it;
+		if (mViewNeedsReload)
+			getViewElements(theme);
 
-		// make logo
-		const ThemeData::ThemeElement* logoElem = theme->getElement("system", "logo", "image");
-		if (logoElem && logoElem->has("path"))
+		if (system->isVisible())
 		{
-			std::string path = logoElem->get<std::string>("path");
-			std::string defaultPath = logoElem->has("default") ? logoElem->get<std::string>("default") : "";
-			
-			if ((!path.empty() && ResourceManager::getInstance()->fileExists(path))
-				|| (!defaultPath.empty() && ResourceManager::getInstance()->fileExists(defaultPath)))
-			{								
-				// Remove dynamic flags for png & jpg files : themes can contain oversized images that can't be unloaded by the TextureResource manager
-				ImageComponent* logo = new ImageComponent(mWindow, false, Utils::String::toLower(Utils::FileSystem::getExtension(path)) != ".svg");
-				logo->setMaxSize(mCarousel.logoSize * mCarousel.logoScale);						
-				logo->applyTheme(theme, "system", "logo", ThemeFlags::COLOR | ThemeFlags::ALIGNMENT | ThemeFlags::VISIBLE); //  ThemeFlags::PATH | 
+			mCarousel.add(system->getName(), system, true);
+			loadExtras(system);
 
-				// Process here to be enable to set max picture size
-				auto elem = theme->getElement("system", "logo", "image");
-				if (elem && elem->has("path"))
-				{
-					auto path = elem->get<std::string>("path");
-					if (Utils::FileSystem::exists(path))
-						logo->setImage(path, (elem->has("tile") && elem->get<bool>("tile")), MaxSizeInfo(mCarousel.logoSize * mCarousel.logoScale));
-				}
-
-				if (mCarousel.size.x() != mCarousel.logoSize.x() & mCarousel.size.y() != mCarousel.logoSize.y())
-					logo->setRotateByTargetSize(true);
-					
-				e.data.logo = std::shared_ptr<GuiComponent>(logo);
-			}
-		}
-
-		if (!e.data.logo)
-		{
-			// no logo in theme; use text
-			TextComponent* text = new TextComponent(mWindow,
-				(*it)->getFullName(),
-				Font::get(FONT_SIZE_LARGE),
-				0x000000FF,
-				ALIGN_CENTER);
-			text->setSize(mCarousel.logoSize * mCarousel.logoScale);
-			text->applyTheme((*it)->getTheme(), "system", "logoText", ThemeFlags::FONT_PATH | ThemeFlags::FONT_SIZE | ThemeFlags::COLOR | ThemeFlags::FORCE_UPPERCASE | ThemeFlags::LINE_SPACING | ThemeFlags::TEXT);
-			e.data.logo = std::shared_ptr<GuiComponent>(text);
-
-			if (mCarousel.type == VERTICAL || mCarousel.type == VERTICAL_WHEEL)
+			auto carousel = mCarousel.asCarousel();
+			if (carousel)
 			{
-				text->setHorizontalAlignment(mCarousel.logoAlignment);
-				text->setVerticalAlignment(ALIGN_CENTER);
-			}
-			else 
-			{
-				text->setHorizontalAlignment(ALIGN_CENTER);
-				text->setVerticalAlignment(mCarousel.logoAlignment);
+				auto logo = carousel->getLogo(mCarousel.size() - 1);
+				if (logo)
+					ensureTexture(logo.get(), TextureLoadMode::STANDARD);
 			}
 		}
-		
-		if (mCarousel.type == VERTICAL || mCarousel.type == VERTICAL_WHEEL)
-		{
-			if (mCarousel.logoAlignment == ALIGN_LEFT)
-				e.data.logo->setOrigin(0, 0.5);
-			else if (mCarousel.logoAlignment == ALIGN_RIGHT)
-				e.data.logo->setOrigin(1.0, 0.5);
-			else
-				e.data.logo->setOrigin(0.5, 0.5);
-		}
-		else {
-			if (mCarousel.logoAlignment == ALIGN_TOP)
-				e.data.logo->setOrigin(0.5, 0);
-			else if (mCarousel.logoAlignment == ALIGN_BOTTOM)
-				e.data.logo->setOrigin(0.5, 1);
-			else
-				e.data.logo->setOrigin(0.5, 0.5);
-		}
-
-		
-		Vector2f denormalized = mCarousel.logoSize * e.data.logo->getOrigin();
-		e.data.logo->setPosition(denormalized.x(), denormalized.y(), 0.0);
-		// delete any existing extras
-		for (auto extra : e.data.backgroundExtras)
-			delete extra;
-		e.data.backgroundExtras.clear();
-		
-		// make background extras
-		e.data.backgroundExtras = ThemeData::makeExtras((*it)->getTheme(), "system", mWindow);
-		
-		for (auto extra : e.data.backgroundExtras)
-		{
-			if (extra->isKindOf<VideoComponent>())
-			{
-				auto elem = (*it)->getTheme()->getElement("system", extra->getTag(), "video");
-				if (elem != nullptr && elem->has("path") && Utils::String::startsWith(elem->get<std::string>("path"), "{random"))
-					((VideoComponent*)extra)->setPlaylist(std::make_shared<SystemRandomPlaylist>(*it, SystemRandomPlaylist::VIDEO));
-			}
-			else if (extra->isKindOf<ImageComponent>())
-			{
-				auto elem = (*it)->getTheme()->getElement("system", extra->getTag(), "image");
-				if (elem != nullptr && elem->has("path") && Utils::String::startsWith(elem->get<std::string>("path"), "{random"))
-				{
-					std::string src = elem->get<std::string>("path");
-
-					SystemRandomPlaylist::PlaylistType type = SystemRandomPlaylist::IMAGE;
-
-					if (src == "{random:thumbnail}")
-						type = SystemRandomPlaylist::THUMBNAIL;
-					else if (src == "{random:marquee}")
-						type = SystemRandomPlaylist::MARQUEE;
-
-					((ImageComponent*)extra)->setPlaylist(std::make_shared<SystemRandomPlaylist>(*it, type));
-				}
-			}
-		}
-	
-		// sort the extras by z-index
-		std::stable_sort(e.data.backgroundExtras.begin(), e.data.backgroundExtras.end(), [](GuiComponent* a, GuiComponent* b) {
-			return b->getZIndex() > a->getZIndex();
-		});
-		
-		this->add(e);
 	}
+
+	TextureLoader::paused = false;
 
 	if (mEntries.size() == 0)
 	{
@@ -312,29 +236,111 @@ void SystemView::populate()
 			Settings::getInstance()->setString("UIMode", "Full");
 			mWindow->pushGui(new GuiMsgBox(mWindow, "The selected UI mode has nothing to show,\n returning to UI mode: FULL", "OK", nullptr));
 		}
-		
+
 		if (Settings::getInstance()->setString("HiddenSystems", ""))
 		{
 			Settings::getInstance()->saveFile();
 
 			// refresh GUI
 			populate();
-			mWindow->pushGui(new GuiMsgBox(mWindow, "ERROR: EVERY SYSTEM IS HIDDEN, RE-DISPLAYING ALL OF THEM NOW", "OK", nullptr));
+			mWindow->pushGui(new GuiMsgBox(mWindow, _("ERROR: EVERY SYSTEM IS HIDDEN, RE-DISPLAYING ALL OF THEM NOW"), _("OK"), nullptr));
 		}
+
+		return;
 	}
+
+	auto grid = mCarousel.asGrid();
+	if (grid)
+		grid->preloadTiles();	
 }
 
 void SystemView::goToSystem(SystemData* system, bool animate)
 {
-	setCursor(system);
+	mLastCursor = -1;
+	mCarousel.setCursor(system);
 
-	if(!animate)
+	if (mLastCursor == -1)
+		onCursorChanged(CURSOR_STOPPED);
+
+	if (!animate)
+	{
 		finishAnimation(0);
+		finishAnimation(1);
+		finishAnimation(2);
+
+		mCarousel.finishAnimation(0);
+	}
+}
+
+static void _moveCursorInRange(int& value, int count, int sz)
+{
+	if (count >= sz)
+		return;
+
+	value += count;
+	if (value < 0) value += sz;
+	if (value >= sz) value -= sz;
+}
+
+int SystemView::moveCursorFast(bool forward)
+{
+	int mCursor = mCarousel.getCursorIndex();
+	int cursor = mCursor;
+
+	if (SystemData::IsManufacturerSupported && Settings::getInstance()->getString("SortSystems") == "manufacturer" && cursor >= 0 && cursor < mEntries.size())
+	{
+		std::string man = mEntries[cursor].object->getSystemMetadata().manufacturer;
+
+		int direction = forward ? 1 : -1;
+
+		_moveCursorInRange(cursor, direction, mEntries.size());
+
+		while (cursor != mCursor && mEntries[cursor].object->getSystemMetadata().manufacturer == man)
+			_moveCursorInRange(cursor, direction, mEntries.size());
+
+		if (!forward && cursor != mCursor)
+		{
+			// Find first item
+			man = mEntries[cursor].object->getSystemMetadata().manufacturer;
+			while (cursor != mCursor && mEntries[cursor].object->getSystemMetadata().manufacturer == man)
+				_moveCursorInRange(cursor, -1, mEntries.size());
+
+			_moveCursorInRange(cursor, 1, mEntries.size());
+		}
+	}
+	else if (SystemData::IsManufacturerSupported && (Settings::getInstance()->getString("SortSystems") == "hardware"
+			|| Settings::getInstance()->getString("SortSystems") == "hardware-year") && cursor >= 0 && cursor < mEntries.size())
+	{
+		std::string hwt = mEntries[mCursor].object->getSystemMetadata().hardwareType;
+
+		int direction = forward ? 1 : -1;
+
+		_moveCursorInRange(cursor, direction, mEntries.size());
+
+		while (cursor != mCursor && mEntries[cursor].object->getSystemMetadata().hardwareType == hwt)
+			_moveCursorInRange(cursor, direction, mEntries.size());
+
+		if (!forward && cursor != mCursor)
+		{
+			// Find first item
+			hwt = mEntries[cursor].object->getSystemMetadata().hardwareType;
+			while (cursor != mCursor && mEntries[cursor].object->getSystemMetadata().hardwareType == hwt)
+				_moveCursorInRange(cursor, -1, mEntries.size());
+
+			_moveCursorInRange(cursor, 1, mEntries.size());
+		}
+	}
+	else
+		_moveCursorInRange(cursor, forward ? 10 : -10, mEntries.size());
+
+	return cursor;
 }
 
 void SystemView::showQuickSearch()
 {
-	SystemData* all = CollectionSystemManager::get()->getAllGamesCollection();
+	SystemData* all = SystemData::getSystem("all");
+	if (all == nullptr)
+		all = CollectionSystemManager::get()->getAllGamesCollection();
 	if (all != nullptr)
 	{
 		auto updateVal = [this, all](const std::string& newVal)
@@ -348,189 +354,211 @@ void SystemView::showQuickSearch()
 			ViewController::get()->goToGameList(all, false);
 		};
 
-		//if (Settings::getInstance()->getBool("UseOSK"))
+		if (Settings::getInstance()->getBool("UseOSK"))
 			mWindow->pushGui(new GuiTextEditPopupKeyboard(mWindow, _("QUICK SEARCH"), "", updateVal, false));
-		//else
-			//mWindow->pushGui(new GuiTextEditPopup(mWindow, _("QUICK SEARCH"), "", updateVal, false));
+		else
+			mWindow->pushGui(new GuiTextEditPopup(mWindow, _("QUICK SEARCH"), "", updateVal, false));
 	}
+}
+
+void SystemView::showNetplay()
+{
+	if (!SystemData::isNetplayActivated() && SystemConf::getInstance()->getBool("global.netplay"))
+		return;
+
+	if (ApiSystem::getInstance()->getIpAddress() == "NOT CONNECTED")
+		mWindow->pushGui(new GuiMsgBox(mWindow, _("YOU ARE NOT CONNECTED TO A NETWORK"), _("OK"), nullptr));
+	else
+		mWindow->pushGui(new GuiNetPlay(mWindow));
+}
+
+SystemData* SystemView::getSelected()
+{
+	return mCarousel.getSelected();
+	//return dynamic_cast<SystemData*>(mCarousel.getActiveObject());
 }
 
 bool SystemView::input(InputConfig* config, Input input)
 {
-	if(input.value != 0)
+	if (mYButton.isShortPressed(config, input))
 	{
-		if (config->isMappedTo("y", input))
+		showQuickSearch();
+		return true;
+	}
+
+	// Move selection fast using group (manufacturers)
+	if (mCarousel.isCarousel() || mCarousel.isTextList())
+	{
+		if (input.value != 0)
 		{
-			showQuickSearch();
+			auto mCursor = mCarousel.getCursorIndex();
+
+			auto carousel = mCarousel.asCarousel();
+			if (carousel != nullptr && carousel->isHorizontalCarousel())
+			{
+				if (config->isMappedLike("left", input) || config->isMappedLike("l2", input))
+				{
+					mCarousel.moveSelectionBy(-1);
+					return true;
+				}
+				if (config->isMappedLike("right", input) || config->isMappedLike("r2", input))
+				{
+					mCarousel.moveSelectionBy(1);
+					return true;
+				}
+				if ((Settings::getInstance()->getBool("QuickSystemSelect") && config->isMappedLike("down", input)) || config->isMappedTo("pagedown", input))
+				{
+					int cursor = moveCursorFast(true);
+					mCarousel.moveSelectionBy(cursor - mCursor);
+					return true;
+				}
+				if ((Settings::getInstance()->getBool("QuickSystemSelect") && config->isMappedLike("up", input)) || config->isMappedTo("pageup", input))
+				{
+					int cursor = moveCursorFast(false);
+					mCarousel.moveSelectionBy(cursor - mCursor);
+					return true;
+				}
+			}
+			else
+			{
+				if (config->isMappedLike("up", input) || config->isMappedLike("l2", input))
+				{
+					mCarousel.moveSelectionBy(-1);
+					return true;
+				}
+				if (config->isMappedLike("down", input) || config->isMappedLike("r2", input))
+				{
+					mCarousel.moveSelectionBy(1);
+					return true;
+				}
+				if ((Settings::getInstance()->getBool("QuickSystemSelect") && config->isMappedLike("right", input)) || config->isMappedTo("pagedown", input))
+				{
+					int cursor = moveCursorFast(true);
+					mCarousel.moveSelectionBy(cursor - mCursor);
+					return true;
+				}
+				if ((Settings::getInstance()->getBool("QuickSystemSelect") && config->isMappedLike("left", input)) || config->isMappedTo("pageup", input))
+				{
+					int cursor = moveCursorFast(false);
+					mCarousel.moveSelectionBy(cursor - mCursor);
+					return true;
+				}
+			}
+		}
+		else
+		{
+			if (config->isMappedLike("left", input) ||
+				config->isMappedLike("right", input) ||
+				config->isMappedLike("up", input) ||
+				config->isMappedLike("down", input) ||
+				config->isMappedLike("pagedown", input) ||
+				config->isMappedLike("pageup", input) ||
+				config->isMappedLike("l2", input) ||
+				config->isMappedLike("r2", input))
+				mCarousel.moveSelectionBy(0);
+		}
+	}
+
+	if (mCarousel.input(config, input))
+		return true;
+
+	if (input.value != 0)
+	{
+		bool netPlay = SystemData::isNetplayActivated() && SystemConf::getInstance()->getBool("global.netplay");
+		if (netPlay && config->isMappedTo("x", input))
+		{
+			showNetplay();
 			return true;
 		}
-		if(config->getDeviceId() == DEVICE_KEYBOARD && input.value && input.id == SDLK_r && SDL_GetModState() & KMOD_LCTRL && Settings::getInstance()->getBool("Debug"))
+
+		if (config->getDeviceId() == DEVICE_KEYBOARD && input.value && input.id == SDLK_r && SDL_GetModState() & KMOD_LCTRL && Settings::getInstance()->getBool("Debug"))
 		{
 			LOG(LogInfo) << " Reloading all";
 			ViewController::get()->reloadAll();
 			return true;
 		}
 
-		switch (mCarousel.type)
-		{
-		case VERTICAL:
-		case VERTICAL_WHEEL:
-			if (config->isMappedLike("up", input))
+#ifdef _ENABLE_FILEMANAGER_
+		if (UIModeController::getInstance()->isUIModeFull()) {
+			if (config->getDeviceId() == DEVICE_KEYBOARD && input.value && input.id == SDLK_F1)
 			{
-				listInput(-1);
+				ApiSystem::getInstance()->launchFileManager(mWindow);
 				return true;
 			}
-			if (config->isMappedLike("down", input))
-			{
-				listInput(1);
-				return true;
-			}
-			if (config->isMappedTo("pagedown", input))
-			{
-				const int sz = (int)mEntries.size();
-				if (sz <= 1)
-					return true;
-
-				const int step = (sz > 10) ? 10 : 1;
-				int cursor = mCursor + step;
-				cursor %= sz;
-				if (cursor < 0) cursor += sz;
-
-				auto sd = mEntries.at(cursor).object;
-				ViewController::get()->goToSystemView(sd, true);
-				//listInput(10);
-				return true;
-			}
-			if (config->isMappedTo("pageup", input))
-			{
-				const int sz = (int)mEntries.size();
-				if (sz <= 1)
-					return true;
-
-				const int step = (sz > 10) ? 10 : 1;
-				int cursor = mCursor - step;
-				cursor %= sz;
-				if (cursor < 0) cursor += sz;
-
-				auto sd = mEntries.at(cursor).object;
-				ViewController::get()->goToSystemView(sd, true);
-				//listInput(-10);
-				return true;
-			}
-
-			break;
-		case HORIZONTAL:
-		case HORIZONTAL_WHEEL:
-		default:
-			if (config->isMappedLike("left", input))
-			{
-				listInput(-1);
-				return true;
-			}
-			if (config->isMappedLike("right", input))
-			{
-				listInput(1);
-				return true;
-			}
-			if (config->isMappedTo("pagedown", input) && mEntries.size() > 10)
-			{
-				const int sz = (int)mEntries.size();
-				if (sz <= 1)
-					return true;
-
-				const int step = (sz > 10) ? 10 : 1;
-				int cursor = mCursor + step;
-				cursor %= sz;
-				if (cursor < 0) cursor += sz;
-
-				auto sd = mEntries.at(cursor).object;
-				ViewController::get()->goToSystemView(sd, true);
-				//listInput(10);
-				return true;
-			}
-			if (config->isMappedTo("pageup", input) && mEntries.size() > 10)
-			{
-				const int sz = (int)mEntries.size();
-				if (sz <= 1)
-					return true;
-
-				const int step = (sz > 10) ? 10 : 1;
-				int cursor = mCursor - step;
-				cursor %= sz;
-				if (cursor < 0) cursor += sz;
-
-				auto sd = mEntries.at(cursor).object;
-				ViewController::get()->goToSystemView(sd, true);
-				//listInput(-10);
-				return true;
-			}
-
-			break;
 		}
+#endif
 
-		if(config->isMappedTo(BUTTON_OK, input))
+		if (config->isMappedTo(BUTTON_OK, input))
 		{
-			stopScrolling();
+			mCarousel.stopScrolling();
 			ViewController::get()->goToGameList(getSelected());
 			return true;
 		}
 
-		if (config->isMappedTo(BUTTON_BACK, input) && SystemData::isManufacturerSupported())
+		if (config->isMappedTo(BUTTON_BACK, input))
 		{
-			auto sortMode = Settings::getInstance()->getString("SortSystems");
-			if (sortMode == "alpha")
-			{
-				showNavigationBar(_("GO TO LETTER"), [](SystemData* meta) { if (meta->isCollection()) return _("COLLECTIONS"); return Utils::String::toUpper(meta->getFullName().substr(0, 1)); });
+			if (showNavigationBar())
 				return true;
-			}
-			else if (sortMode == "manufacturer")
-			{
-				showNavigationBar(_("GO TO MANUFACTURER"), [](SystemData* meta) { return meta->getSystemMetadata().manufacturer; });
-				return true;
-			}
-			else if (sortMode == "hardware")
-			{
-				showNavigationBar(_("GO TO HARDWARE"), [](SystemData* meta) { return meta->getSystemMetadata().hardwareType; });
-				return true;
-			}
-			else if (sortMode == "releaseDate")
-			{
-				showNavigationBar(_("GO TO DECADE"), [](SystemData* meta) { if (meta->getSystemMetadata().releaseYear == 0) return _("Unknown"); return std::to_string((meta->getSystemMetadata().releaseYear / 10) * 10) + "'s"; });
-				return true;
-			}
 		}
 
 		if (config->isMappedTo("x", input))
 		{
-			// get random system
-			// go to system
-			setCursor(SystemData::getRandomSystem());
+			mCarousel.setCursor(SystemData::getRandomSystem());
 			return true;
 		}
-	}else{
-		if(config->isMappedLike("left", input) ||
-			config->isMappedLike("right", input) ||
-			config->isMappedLike("up", input) ||
-			config->isMappedLike("down", input) ||
-			config->isMappedLike("pagedown", input) ||
-			config->isMappedLike("pageup", input))
-			listInput(0);
-		if(!UIModeController::getInstance()->isUIModeKid() && config->isMappedTo("select", input) && Settings::getInstance()->getBool("ScreenSaverControls"))
+
+		if (config->isMappedTo("select", input))
 		{
-			mWindow->startScreenSaver();
-			mWindow->renderScreenSaver();
+			GuiMenu::openQuitMenu_static(mWindow, true);
 			return true;
 		}
+
 	}
 
 	return GuiComponent::input(config, input);
 }
 
+bool SystemView::showNavigationBar()
+{
+	if (!SystemData::IsManufacturerSupported)
+		return false;
+
+	auto grid = mCarousel.asGrid();
+	if (grid && !grid->getGroupBy().empty())
+		return false;
+
+	auto sortMode = Settings::getInstance()->getString("SortSystems");
+	if (sortMode == "alpha")
+	{
+		showNavigationBar(_("GO TO LETTER"), [](SystemData* meta) { if (meta->isCollection()) return _("COLLECTIONS"); return Utils::String::toUpper(meta->getSystemMetadata().fullName.substr(0, 1)); });
+		return true;
+	}
+	else if (sortMode == "manufacturer" || sortMode == "subgroup")
+	{
+		showNavigationBar(_("GO TO MANUFACTURER"), [](SystemData* meta) { return meta->getSystemMetadata().manufacturer; });
+		return true;
+	}
+	else if (sortMode == "hardware" || sortMode == "hardware-year")
+	{
+		showNavigationBar(_("GO TO HARDWARE"), [](SystemData* meta) { return meta->getSystemMetadata().hardwareType; });
+		return true;
+	}
+	else if (sortMode == "releaseDate")
+	{
+		showNavigationBar(_("GO TO DECADE"), [](SystemData* meta) { if (meta->getSystemMetadata().releaseYear == 0) return _("Unknown"); return std::to_string((meta->getSystemMetadata().releaseYear / 10) * 10) + "'s"; });
+		return true;
+	}
+
+	return false;
+}
+
 void SystemView::showNavigationBar(const std::string& title, const std::function<std::string(SystemData* system)>& selector)
 {
-	stopScrolling();
-	
-	GuiSettings* gs = new GuiSettings(mWindow, title);
+	mCarousel.stopScrolling();
+
+	int mCursor = mCarousel.getCursorIndex();
+
+	GuiSettings* gs = new GuiSettings(mWindow, title, "-----", nullptr, false, false);
 
 	int idx = 0;
 	std::string sel = selector(getSelected());
@@ -541,7 +569,7 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
 		auto system = SystemData::sSystemVector[i];
 		if (!system->isVisible())
 			continue;
-		
+
 		auto mf = selector(system);
 		if (man != mf)
 		{
@@ -550,26 +578,26 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
 				if (sy->isVisible() && selector(sy) == mf)
 					names.push_back(sy->getFullName());
 
-			gs->getMenu().addWithDescription(mf, Utils::String::join(names, ", "), nullptr, [this, gs, system, idx]
-			{
-				listInput(idx - mCursor);
-				listInput(0);
+			gs->getMenu().addWithDescription(mf, Utils::String::join(names, ", "), nullptr, [this, mCursor, gs, system, idx]
+				{
+					mCarousel.moveSelectionBy(idx - mCursor);
+					mCarousel.moveSelectionBy(0);
 
-				auto pthis = this;
+					auto pthis = this;
 
-				delete gs;
+					delete gs;
 
-				pthis->mLastCursor = -1;
-				pthis->onCursorChanged(CURSOR_STOPPED);
+					pthis->mLastCursor = -1;
+					pthis->onCursorChanged(CURSOR_STOPPED);
 
-			}, "", sel == mf);
+				}, "", sel == mf);
 
 			man = mf;
 		}
 
 		idx++;
 	}
-	
+
 	float w = Math::min(Renderer::getScreenWidth() * 0.5, ThemeData::getMenuTheme()->Text.font->sizeText("S").x() * 31.0f);
 	w = Math::max(w, Renderer::getScreenWidth() / 3.0f);
 
@@ -582,19 +610,62 @@ void SystemView::showNavigationBar(const std::string& title, const std::function
 	mWindow->pushGui(gs);
 }
 
-void SystemView::update(int deltaTime)
+void SystemView::OnWatcherChanged(IWatcher* component)
 {
-	listUpdate(deltaTime);
-	updateExtras([this, deltaTime](GuiComponent* p) { p->update(deltaTime); });
-	GuiComponent::update(deltaTime);
+	if (dynamic_cast<NetworkStateWatcher*>(component) != nullptr)
+		mNetworkBindingsDirty = true;
 }
 
-void SystemView::onCursorChanged(const CursorState& /*state*/)
+void SystemView::update(int deltaTime)
 {
-	if (mLastSystem != getSelected()) {
-		mLastSystem = getSelected();
-		AudioManager::getInstance()->themeChanged(getSelected()->getTheme());
-	}
+	// Watcher notifications arrive on a worker thread; refresh the theme here.
+	if (mNetworkBindingsDirty.exchange(false))
+		updateExtraTextBinding();
+
+	mCarousel.update(deltaTime);
+	mSystemInfo.update(deltaTime);
+
+	for (auto sb : mStaticBackgrounds)
+		sb->update(deltaTime);
+
+	for (auto& entry : mEntries)
+		for (auto extra : entry.backgroundExtras)
+			extra->update(deltaTime);
+
+	GuiComponent::update(deltaTime);
+
+	// Long press on the west button always selects a random system, matching the game list view.
+	// It used to do so only when netplay was enabled, and otherwise just repeated the quick
+	// search already bound to the short press.
+	if (mYButton.isLongPressed(deltaTime))
+		mCarousel.setCursor(SystemData::getRandomSystem());
+}
+
+void SystemView::updateExtraTextBinding()
+{
+	int mCursor = mCarousel.getCursorIndex();
+	if (mCursor < 0 || mCursor >= mEntries.size())
+		return;
+
+	auto system = getSelected();
+	if (system == nullptr)
+		return;
+
+	for (auto extra : mEntries[mCursor].backgroundExtras)
+		BindingManager::updateBindings(extra, system);
+}
+
+void SystemView::onCursorChanged(const CursorState& state)
+{
+	if (mCarousel.size() == 0)
+		return;
+
+	int mCursor = mCarousel.getCursorIndex();
+
+	if (AudioManager::isInitialized())
+		AudioManager::getInstance()->changePlaylist(getSelected()->getTheme());
+
+	Utils::FileSystem::preloadFileSystemCache(mEntries.at(mCursor).object->getRootFolder()->getPath(), true);
 
 	// update help style
 	updateHelpPrompts();
@@ -610,233 +681,275 @@ void SystemView::onCursorChanged(const CursorState& /*state*/)
 	float endPos = target; // directly
 	float dist = abs(endPos - startPos);
 
-	if(abs(target + posMax - startPos) < dist)
+	if (abs(target + posMax - startPos) < dist)
 		endPos = target + posMax; // loop around the end (0 -> max)
-	if(abs(target - posMax - startPos) < dist)
+	if (abs(target - posMax - startPos) < dist)
 		endPos = target - posMax; // loop around the start (max - 1 -> -1)
 
 	// animate mSystemInfo's opacity (fade out, wait, fade back in)
-
 	cancelAnimation(1);
 	cancelAnimation(2);
 
-	std::string transition_style = Settings::getInstance()->getString("TransitionStyle");
+	std::string defaultTransition = mExtraTransitionType;
+	float transitionSpeed = mExtraTransitionSpeed;
+
+	std::string transition_style = Settings::TransitionStyle();
 	if (transition_style == "auto")
 	{
-		if (mCarousel.defaultTransition == "instant" || mCarousel.defaultTransition == "fade" || mCarousel.defaultTransition == "slide")
-			transition_style = mCarousel.defaultTransition;
+		if (defaultTransition == "instant" || defaultTransition == "fade" || defaultTransition == "slide" || defaultTransition == "fade & slide")
+			transition_style = defaultTransition;
 		else
 			transition_style = "slide";
 	}
 
-	int systemInfoDelay = mCarousel.systemInfoDelay;
-
-	bool goFast = transition_style == "instant" || systemInfoDelay == 0;
+	bool goFast = transition_style == "instant" || mSystemInfoDelay == 0;
 	const float infoStartOpacity = mSystemInfo.getOpacity() / 255.f;
 
 	Animation* infoFadeOut = new LambdaAnimation(
-		[infoStartOpacity, this] (float t)
-	{
-		mSystemInfo.setOpacity((unsigned char)(Math::lerp(infoStartOpacity, 0.f, t) * 255));
-	}, (int)(infoStartOpacity * (goFast ? 10 : 150)));
+		[infoStartOpacity, this](float t)
+		{
+			mSystemInfo.setOpacity((unsigned char)(Math::lerp(infoStartOpacity, 0.f, t) * 255));
+		}, (int)(infoStartOpacity * (goFast ? 10 : 150)));
 
-	unsigned int gameCount = getSelected()->getDisplayedGameCount();
+	unsigned int gameCount = getSelected()->getGameCountInfo()->visibleGames;
+
+	updateExtraTextBinding();
 
 	// also change the text after we've fully faded out
-	setAnimation(infoFadeOut, 0, [this, gameCount] {
-		std::stringstream ss;
-
-		if (!getSelected()->isGameSystem() && !getSelected()->isGroupSystem())
-			ss << _("CONFIGURATION");
-		else
-		{
-			char strbuf[256];
-			snprintf(strbuf, 256, EsLocale::nGetText("%i GAME AVAILABLE", "%i GAMES AVAILABLE", gameCount).c_str(), gameCount);
-			ss << strbuf;
-		}
-	
-		mSystemInfo.setText(ss.str());
-	}, false, 1);
-
-	Animation* infoFadeIn = new LambdaAnimation(
-		[this](float t)
+	if (!mLockExtraChanges)
 	{
-		mSystemInfo.setOpacity((unsigned char)(Math::lerp(0.f, 1.f, t) * 255));
-	}, goFast ? 10 : 300);
+		setAnimation(infoFadeOut, 0, [this, gameCount]
+			{
+				if (!getSelected()->isGameSystem() && !getSelected()->isGroupSystem())
+					mSystemInfo.setText(_("CONFIGURATION"));
+				else if (mSystemInfoCountOnly)
+					mSystemInfo.setText(std::to_string(gameCount));
+				else
+				{
+					std::stringstream ss;
+					char strbuf[256];
 
-	// wait 600ms to fade in
-	setAnimation(infoFadeIn, goFast ? 0 : systemInfoDelay, nullptr, false, 2);
-	// fake preload
-	//setAnimation(infoFadeIn, goFast ? 0 : systemInfoDelay, [this] { ViewController::get()->getGameListView(mEntries.at(mCursor).object); }, false, 2);
+					if (getSelected() == CollectionSystemManager::get()->getCustomCollectionsBundle())
+					{
+						int collectionCount = getSelected()->getRootFolder()->getChildren().size();
+						snprintf(strbuf, 256, es_ngettext("%i COLLECTION", "%i COLLECTIONS", collectionCount), collectionCount);
+					}
+					else if (getSelected()->hasPlatformId(PlatformIds::PLATFORM_IGNORE) && !getSelected()->isCollection())
+						snprintf(strbuf, 256, es_ngettext("%i ITEM", "%i ITEMS", gameCount), gameCount);
+					else
+						snprintf(strbuf, 256, es_ngettext("%i GAME", "%i GAMES", gameCount), gameCount);
+
+					ss << strbuf;
+					mSystemInfo.setText(ss.str());
+				}
+
+				mSystemInfo.onShow();
+			}, false, 1);
+	}
+
+	if (!mSystemInfo.hasStoryBoard())
+	{
+		Animation* infoFadeIn = new LambdaAnimation(
+			[this](float t)
+			{
+				mSystemInfo.setOpacity((unsigned char)(Math::lerp(0.f, 1.f, t) * 255));
+			}, goFast ? 10 : 300);
+
+		// wait 600ms to fade in
+		setAnimation(infoFadeIn, goFast ? 0 : mSystemInfoDelay, nullptr, false, 2);
+	}
 
 	// no need to animate transition, we're not going anywhere (probably mEntries.size() == 1)
-	if(endPos == mCamOffset && endPos == mExtrasCamOffset)
+	if (endPos == mCamOffset && endPos == mExtrasCamOffset)
 		return;
+
+	// tts
+	if (state == CURSOR_STOPPED)
+	{
+		TextToSpeech::getInstance()->say(getSelected()->getFullName());
+		Scripting::fireEvent("system-selected", getSelected()->getName());
+	}
 
 	if (mLastCursor == mCursor)
 		return;
-
-	if (!mCarousel.scrollSound.empty())
-		Sound::get(mCarousel.scrollSound)->play();
 
 	int oldCursor = mLastCursor;
 	mLastCursor = mCursor;
 
 	Animation* anim;
 	bool move_carousel = Settings::getInstance()->getBool("MoveCarousel");
-	if(transition_style == "fade")
+	if (Settings::PowerSaverMode() == "instant")
+		move_carousel = false;
+
+	bool lockExtraChanges = mLockExtraChanges;
+
+	if (transition_style == "fade" || transition_style == "fade & slide")
 	{
-		float startExtrasFade = mExtrasFadeOpacity;
-		anim = new LambdaAnimation(
-			[this, startExtrasFade, startPos, endPos, posMax, move_carousel, oldCursor](float t)
-		{
-			mExtrasFadeOldCursor = oldCursor;
+		anim = new LambdaAnimation([this, lockExtraChanges, startPos, endPos, posMax, move_carousel, oldCursor, transition_style](float t)
+			{
+				mExtrasFadeOldCursor = oldCursor;
 
-			t -= 1;
-			float f = Math::lerp(startPos, endPos, t*t*t + 1);
-			if(f < 0)
-				f += posMax;
-			if(f >= posMax)
-				f -= posMax;
+				float f = Math::lerp(startPos, endPos, Math::easeOutQuint(t));
 
-			this->mCamOffset = move_carousel ? f : endPos;
+				if (f < 0) f += posMax;
+				if (f >= posMax) f -= posMax;
 
-			t += 1;
-			/*
-			if(t < 0.3f)
-				this->mExtrasFadeOpacity = Math::lerp(0.0f, 1.0f, t / 0.3f + startExtrasFade);
-			else if(t < 0.7f)
-				this->mExtrasFadeOpacity = 1.0f;
-			else
-				this->mExtrasFadeOpacity = Math::lerp(1.0f, 0.0f, (t - 0.7f) / 0.3f);
-				*/
+				if (!mLockCamOffsetChanges)
+					this->mCamOffset = move_carousel ? f : endPos;
 
-			if (t < 0.3f)
-				this->mExtrasFadeOpacity = 1.0f;
-			else if (t >= 0.7f)
-				this->mExtrasFadeOpacity = 0.0f;
-			else
-				this->mExtrasFadeOpacity = Math::lerp(1.0f, 0.0f, (t - 0.3f) / 0.4f);
+				if (!lockExtraChanges)
+				{
+					this->mExtrasFadeOpacity = Math::lerp(1, 0, Math::easeOutQuint(t));
 
-			this->mExtrasCamOffset = endPos;
+					if (transition_style == "fade & slide")
+						this->mExtrasFadeMove = Math::lerp(1, 0, Math::easeOutCubic(t));
 
-		}, 500);
-	} else if (transition_style == "slide") {
-		// slide
-		anim = new LambdaAnimation(
-			[this, startPos, endPos, posMax, move_carousel](float t)
-		{
-			t -= 1;
-			float f = Math::lerp(startPos, endPos, t*t*t + 1);
-			if(f < 0)
-				f += posMax;
-			if(f >= posMax)
-				f -= posMax;
+					this->mExtrasCamOffset = endPos;
+				}
 
-			this->mCamOffset = move_carousel ? f : endPos;
-			this->mExtrasCamOffset = f;
-		}, 500);
-	} else {
-		// instant
-		anim = new LambdaAnimation(
-			[this, startPos, endPos, posMax, move_carousel ](float t)
-		{
-			t -= 1;
-			float f = Math::lerp(startPos, endPos, t*t*t + 1);
-			if(f < 0)
-				f += posMax;
-			if(f >= posMax)
-				f -= posMax;
+			}, transitionSpeed);
+	}
+	else if (transition_style == "slide")
+	{
+		anim = new LambdaAnimation([this, lockExtraChanges, startPos, endPos, posMax, move_carousel](float t)
+			{
+				float f = Math::lerp(startPos, endPos, Math::easeOutQuint(t));
+				if (f < 0) f += posMax;
+				if (f >= posMax) f -= posMax;
 
-			this->mCamOffset = move_carousel ? f : endPos;
-			this->mExtrasCamOffset = endPos;
-		}, move_carousel ? 500 : 1);
+				if (!mLockCamOffsetChanges)
+					this->mCamOffset = move_carousel ? f : endPos;
+
+				if (!lockExtraChanges)
+					this->mExtrasCamOffset = f;
+
+			}, transitionSpeed);
+	}
+	else // instant
+	{
+		anim = new LambdaAnimation([this, lockExtraChanges, startPos, endPos, posMax, move_carousel](float t)
+			{
+				float f = Math::lerp(startPos, endPos, Math::easeOutQuint(t));
+				if (f < 0) f += posMax;
+				if (f >= posMax) f -= posMax;
+
+				if (!mLockCamOffsetChanges)
+					this->mCamOffset = move_carousel ? f : endPos;
+
+				if (!lockExtraChanges)
+					this->mExtrasCamOffset = endPos;
+
+			}, move_carousel ? transitionSpeed : 1);
 	}
 
-	for (int i = 0; i < mEntries.size(); i++)
-		if (i != oldCursor && i != mCursor)
-			activateExtras(i, false);
-
-	activateExtras(mCursor);
-
-	setAnimation(anim, 0, [this]
+	if (!mLockExtraChanges)
 	{
-		mExtrasFadeOldCursor = -1;
-
 		for (int i = 0; i < mEntries.size(); i++)
-			if (i != mCursor)
+			if (i != oldCursor && i != mCursor)
 				activateExtras(i, false);
 
-	}, false, 0);
+		activateExtras(mCursor);
+	}
+
+	setAnimation(anim, 0, [this, mCursor, lockExtraChanges]
+		{
+			if (!lockExtraChanges)
+			{
+				mExtrasFadeOpacity = 0.0f;
+				mExtrasFadeMove = 0.0f;
+				mExtrasFadeOldCursor = -1;
+
+				int currentCursor = mCarousel.getCursorIndex();
+
+				for (int i = 0; i < mEntries.size(); i++)
+					if (i != currentCursor)
+						activateExtras(i, false);
+			}
+		}, false, 0);
 }
 
 void SystemView::render(const Transform4x4f& parentTrans)
 {
-	if (size() == 0 || !mVisible)
+	if (mEntries.size() == 0 || !mVisible)
 		return;  // nothing to render
 
 	Transform4x4f trans = getTransform() * parentTrans;
 
-	if (!Renderer::isVisibleOnScreen(trans.translation().x(), trans.translation().y(), mSize.x(), mSize.y()))
+	auto rect = Renderer::getScreenRect(trans, mSize);
+	if (!Renderer::isVisibleOnScreen(rect))
 		return;
 
+	auto carouselZindex = mCarousel.getZIndex();
 	auto systemInfoZIndex = mSystemInfo.getZIndex();
-	auto minMax = std::minmax(mCarousel.zIndex, systemInfoZIndex);
-
+	auto minMax = std::minmax(carouselZindex, systemInfoZIndex);
+	
 	renderExtras(trans, INT16_MIN, minMax.first);
-	// renderFade(trans);
 
-	if (mStaticBackground != nullptr)
-		mStaticBackground->render(trans);
+	for (auto sb : mStaticBackgrounds)
+		sb->render(trans);
 
-	if (mStaticVideoBackground != nullptr)
-		mStaticVideoBackground->render(trans);
-
-	if (mCarousel.zIndex > mSystemInfo.getZIndex()) {
-		renderInfoBar(trans);
-	} else {
+	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
+		renderInfoBar(trans);	
+	else
 		renderCarousel(trans);
-	}
 
 	renderExtras(trans, minMax.first, minMax.second);
 
-	if (mCarousel.zIndex > mSystemInfo.getZIndex()) {
-		renderCarousel(trans);
-	} else {
+	if (mCarousel.getZIndex() > mSystemInfo.getZIndex())
+		renderCarousel(trans);	
+	else
 		renderInfoBar(trans);
-	}
 
 	renderExtras(trans, minMax.second, INT16_MAX);
 }
 
 std::vector<HelpPrompt> SystemView::getHelpPrompts()
 {
-	std::vector<HelpPrompt> prompts;
-	if (mCarousel.type == VERTICAL || mCarousel.type == VERTICAL_WHEEL)
-		prompts.push_back(HelpPrompt("up/down", _("CHOOSE")));
+	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
+
+	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
+
+	bool netPlay = SystemData::isNetplayActivated() && SystemConf::getInstance()->getBool("global.netplay");
+
+	if (netPlay)
+	{
+		prompts.push_back(HelpPrompt("x", _("NETPLAY"), [&] { showNetplay(); }));
+		prompts.push_back(HelpPrompt("y", _("SEARCH") + std::string("/") + _("RANDOM"), [&] { showQuickSearch(); })); // QUICK 
+	}
 	else
-		prompts.push_back(HelpPrompt("left/right", _("CHOOSE")));
+	{
+		prompts.push_back(HelpPrompt("x", _("RANDOM")));
+		prompts.push_back(HelpPrompt("y", _("SEARCH") + std::string("/") + _("RANDOM"), [&] { showQuickSearch(); })); // QUICK 
+	}
 
-	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT")));
-	prompts.push_back(HelpPrompt("x", _("RANDOM")));
-	prompts.push_back(HelpPrompt("y", _("SEARCH"))); // QUICK
+	if (SystemData::IsManufacturerSupported && !mCarousel.hasGroups())
+		prompts.push_back(HelpPrompt("b", _("NAVIGATION BAR"), [&] { showNavigationBar(); }));
 
-	if (!UIModeController::getInstance()->isUIModeKid() && Settings::getInstance()->getBool("ScreenSaverControls"))
-		prompts.push_back(HelpPrompt("select", _("LAUNCH SCREENSAVER")));
+#ifdef _ENABLE_FILEMANAGER_
+	if (UIModeController::getInstance()->isUIModeFull()) {
+		prompts.push_back(HelpPrompt("F1", _("FILES")));
+	}
+#endif
 
 	return prompts;
 }
 
 HelpStyle SystemView::getHelpStyle()
 {
+	int mCursor = mCarousel.getCursorIndex();
+
 	HelpStyle style;
-	style.applyTheme(mEntries.at(mCursor).object->getTheme(), "system");
+	
+	if (mEntries.size())
+		style.applyTheme(mEntries.at(mCursor).object->getTheme(), "system");
+
 	return style;
 }
 
-void  SystemView::onThemeChanged(const std::shared_ptr<ThemeData>& /*theme*/)
+void  SystemView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
 {
 	LOG(LogDebug) << "SystemView::onThemeChanged()";
+
 	mViewNeedsReload = true;
 	populate();
 }
@@ -846,14 +959,76 @@ void  SystemView::getViewElements(const std::shared_ptr<ThemeData>& theme)
 {
 	LOG(LogDebug) << "SystemView::getViewElements()";
 
-	getDefaultElements();
+	const ThemeData::ThemeElement* textListElem = theme->getElement("system", "textlist", "textlist");
+	if (textListElem)
+	{
+		if (!mCarousel.isTextList())
+		{
+			auto textListNative = new TextListComponent<SystemData*>(mWindow);
+			textListNative->setCursorChangedCallback([this](CursorState state) { onCursorChanged(state); });
+			mCarousel.attach(textListNative);
+		}
+		
+		getDefaultElements();
+		mCarousel.applyTheme(theme, "system", "textlist", ThemeFlags::ALL);
+	}
+	else
+	{
+		const ThemeData::ThemeElement* imageGridElem = theme->getElement("system", "imagegrid", "imagegrid");
+		if (imageGridElem)
+		{
+			if (!mCarousel.isGrid())
+			{
+				auto imageGridNative = new ImageGridComponent<SystemData*>(mWindow);
+				imageGridNative->setThemeName("system");
+				imageGridNative->setCursorChangedCallback([this](CursorState state) { onCursorChanged(state); });
+				mCarousel.attach(imageGridNative);				
+			}
 
-	if (!theme->hasView("system"))
-		return;
+			getDefaultElements();
 
-	const ThemeData::ThemeElement* carouselElem = theme->getElement("system", "systemcarousel", "carousel");
-	if (carouselElem)
-		getCarouselFromTheme(carouselElem);
+			mCarousel.applyTheme(theme, "system", "imagegrid", ThemeFlags::ALL);
+		}
+		else
+		{
+			if (!mCarousel.isCarousel())
+			{
+				auto carouselNative = new CarouselComponent(mWindow);
+				carouselNative->setDefaultBackground(0xFFFFFFD8, 0xFFFFFFD8, true);
+				carouselNative->setThemedContext("logo", "logoText", "systemcarousel", "carousel", CarouselType::HORIZONTAL, CarouselImageSource::IMAGE);
+				carouselNative->setCursorChangedCallback([this](CursorState state) { onCursorChanged(state); });
+				
+				mCarousel.attach(carouselNative);
+			}
+						
+			getDefaultElements();
+
+			mCarousel.applyTheme(theme, "system", "systemcarousel", ThemeFlags::ALL);
+
+			const ThemeData::ThemeElement* carouselElem = theme->getElement("system", "systemcarousel", "carousel");
+			if (carouselElem)
+				getCarouselFromTheme(carouselElem);
+		}
+	}
+
+	// load <system name="system" extraTransition="" extraTransitionSpeed="" extraTransitionHorizontal=""> attributes overrides
+	auto carousel = mCarousel.asCarousel();
+	mExtraTransitionType = carousel ? carousel->getDefaultTransition() : "fade";
+	mExtraTransitionSpeed = carousel ? carousel->getTransitionSpeed() : 350.0f;
+	mExtraTransitionHorizontal = carousel ? carousel->isHorizontalCarousel() : false;
+	
+	auto view = theme->getView("system");
+	if (view != nullptr)
+	{
+		if (!view->extraTransition.empty())
+			mExtraTransitionType = view->extraTransition;
+
+		if (view->extraTransitionSpeed >= 0.0f)
+			mExtraTransitionSpeed = view->extraTransitionSpeed;
+
+		if (!view->extraTransitionDirection.empty())
+			mExtraTransitionHorizontal = view->extraTransitionDirection != "vertical";
+	}
 
 	const ThemeData::ThemeElement* sysInfoElem = theme->getElement("system", "systemInfo", "text");
 	if (sysInfoElem)
@@ -862,151 +1037,38 @@ void  SystemView::getViewElements(const std::shared_ptr<ThemeData>& theme)
 		mSystemInfo.setOpacity(0);
 	}
 
-	const ThemeData::ThemeElement* fixedBackgroundElem = theme->getElement("system", "staticBackground", "image");
-	if (fixedBackgroundElem)
-	{
-		if (mStaticBackground == nullptr)
-			mStaticBackground = new ImageComponent(mWindow, false);
+	for (auto sb : mStaticBackgrounds) delete sb;
+	mStaticBackgrounds.clear();
 
-		mStaticBackground->applyTheme(theme, "system", "staticBackground", ThemeFlags::ALL);
-	}
-	else if (mStaticBackground != nullptr)
+	for (auto name : theme->getElementNames("system", "image"))
 	{
-		delete mStaticBackground;
-		mStaticBackground = nullptr;
+		if (Utils::String::startsWith(name, "staticBackground"))
+		{
+			ImageComponent* staticBackground = new ImageComponent(mWindow, false);
+			staticBackground->applyTheme(theme, "system", name, ThemeFlags::ALL);
+			mStaticBackgrounds.push_back(staticBackground);
+		}
 	}
 
-	const ThemeData::ThemeElement* fixedVideoBackgroundElem = theme->getElement("system", "staticBackgroundVideo", "video");
-	if (fixedVideoBackgroundElem && (!fixedVideoBackgroundElem->has("visible") || fixedVideoBackgroundElem->get<bool>("visible")))
-	{		
-		if (mStaticVideoBackground == nullptr)
-			mStaticVideoBackground = new VideoVlcComponent(mWindow);
-
-		mStaticVideoBackground->applyTheme(theme, "system", "staticBackgroundVideo", ThemeFlags::ALL);
-	}
-	else if (mStaticBackground != nullptr)
+	for (auto name : theme->getElementNames("system", "video"))
 	{
-		delete mStaticVideoBackground;
-		mStaticVideoBackground = nullptr;
+		if (Utils::String::startsWith(name, "staticBackground"))
+		{
+			VideoVlcComponent* sv = new VideoVlcComponent(mWindow);
+			sv->applyTheme(theme, "system", name, ThemeFlags::ALL);
+			mStaticBackgrounds.push_back(sv);
+		}
 	}
-	
+
+	std::stable_sort(mStaticBackgrounds.begin(), mStaticBackgrounds.end(), [](GuiComponent* a, GuiComponent* b) { return b->getZIndex() > a->getZIndex(); });
 
 	mViewNeedsReload = false;
 }
 
 //  Render system carousel
 void SystemView::renderCarousel(const Transform4x4f& trans)
-{
-	// background box behind logos
-	Transform4x4f carouselTrans = trans;
-	carouselTrans.translate(Vector3f(mCarousel.pos.x(), mCarousel.pos.y(), 0.0));
-	carouselTrans.translate(Vector3f(mCarousel.origin.x() * mCarousel.size.x() * -1, mCarousel.origin.y() * mCarousel.size.y() * -1, 0.0f));
-
-	Vector2f clipPos(carouselTrans.translation().x(), carouselTrans.translation().y());
-	Renderer::pushClipRect(Vector2i((int)clipPos.x(), (int)clipPos.y()), Vector2i((int)mCarousel.size.x(), (int)mCarousel.size.y()));
-
-	Renderer::setMatrix(carouselTrans);
-	Renderer::drawRect(0.0f, 0.0f, mCarousel.size.x(), mCarousel.size.y(), mCarousel.color, mCarousel.colorEnd, mCarousel.colorGradientHorizontal);
-
-	// draw logos
-	Vector2f logoSpacing(0.0, 0.0); // NB: logoSpacing will include the size of the logo itself as well!
-	float xOff = 0.0;
-	float yOff = 0.0;
-
-	switch (mCarousel.type)
-	{
-		case VERTICAL_WHEEL:
-			yOff = (mCarousel.size.y() - mCarousel.logoSize.y()) / 2.f - (mCamOffset * logoSpacing[1]);
-			if (mCarousel.logoAlignment == ALIGN_LEFT)
-				xOff = mCarousel.logoSize.x() / 10.f;
-			else if (mCarousel.logoAlignment == ALIGN_RIGHT)
-				xOff = mCarousel.size.x() - (mCarousel.logoSize.x() * 1.1f);
-			else
-				xOff = (mCarousel.size.x() - mCarousel.logoSize.x()) / 2.f;
-			break;
-		case VERTICAL:
-			logoSpacing[1] = ((mCarousel.size.y() - (mCarousel.logoSize.y() * mCarousel.maxLogoCount)) / (mCarousel.maxLogoCount)) + mCarousel.logoSize.y();
-			yOff = (mCarousel.size.y() - mCarousel.logoSize.y()) / 2.f - (mCamOffset * logoSpacing[1]);
-
-			if (mCarousel.logoAlignment == ALIGN_LEFT)
-				xOff = mCarousel.logoSize.x() / 10.f;
-			else if (mCarousel.logoAlignment == ALIGN_RIGHT)
-				xOff = mCarousel.size.x() - (mCarousel.logoSize.x() * 1.1f);
-			else
-				xOff = (mCarousel.size.x() - mCarousel.logoSize.x()) / 2;
-			break;
-		case HORIZONTAL_WHEEL:
-			xOff = (mCarousel.size.x() - mCarousel.logoSize.x()) / 2 - (mCamOffset * logoSpacing[1]);
-			if (mCarousel.logoAlignment == ALIGN_TOP)
-				yOff = mCarousel.logoSize.y() / 10;
-			else if (mCarousel.logoAlignment == ALIGN_BOTTOM)
-				yOff = mCarousel.size.y() - (mCarousel.logoSize.y() * 1.1f);
-			else
-				yOff = (mCarousel.size.y() - mCarousel.logoSize.y()) / 2;
-			break;
-		case HORIZONTAL:
-		default:
-			logoSpacing[0] = ((mCarousel.size.x() - (mCarousel.logoSize.x() * mCarousel.maxLogoCount)) / (mCarousel.maxLogoCount)) + mCarousel.logoSize.x();
-			xOff = (mCarousel.size.x() - mCarousel.logoSize.x()) / 2.f - (mCamOffset * logoSpacing[0]);
-
-			if (mCarousel.logoAlignment == ALIGN_TOP)
-				yOff = mCarousel.logoSize.y() / 10.f;
-			else if (mCarousel.logoAlignment == ALIGN_BOTTOM)
-				yOff = mCarousel.size.y() - (mCarousel.logoSize.y() * 1.1f);
-			else
-				yOff = (mCarousel.size.y() - mCarousel.logoSize.y()) / 2.f;
-			break;
-	}
-
-	if (mCarousel.logoPos.x() >= 0)
-		xOff = mCarousel.logoPos.x() - (mCarousel.type == HORIZONTAL ? (mCamOffset * logoSpacing[0]) : 0);
-
-	if (mCarousel.logoPos.y() >= 0)
-		yOff = mCarousel.logoPos.y() - (mCarousel.type == VERTICAL ? (mCamOffset * logoSpacing[1]) : 0);
-
-	int center = (int)(mCamOffset);
-	int logoCount = Math::min(mCarousel.maxLogoCount, (int)mEntries.size());
-
-	// Adding texture loading buffers depending on scrolling speed and status
-	int bufferIndex = getScrollingVelocity() + 1;
-	int bufferLeft = logoBuffersLeft[bufferIndex];
-	int bufferRight = logoBuffersRight[bufferIndex];
-	if (logoCount == 1 && mCamOffset == 0)
-	{
-		bufferLeft = 0;
-		bufferRight = 0;
-	}
-
-	for (int i = center - logoCount / 2 + bufferLeft; i <= center + logoCount / 2 + bufferRight; i++)
-	{
-		int index = i;
-		while (index < 0)
-			index += (int)mEntries.size();
-		while (index >= (int)mEntries.size())
-			index -= (int)mEntries.size();
-
-		Transform4x4f logoTrans = carouselTrans;
-		logoTrans.translate(Vector3f(i * logoSpacing[0] + xOff, i * logoSpacing[1] + yOff, 0));
-
-		float distance = i - mCamOffset;
-
-		float scale = 1.0f + ((mCarousel.logoScale - 1.0f) * (1.0f - fabs(distance)));
-		scale = Math::min(mCarousel.logoScale, Math::max(1.0f, scale));
-		scale /= mCarousel.logoScale;
-
-		int opacity = (int)Math::round(0x80 + ((0xFF - 0x80) * (1.0f - fabs(distance))));
-		opacity = Math::max((int) 0x80, opacity);
-
-		const std::shared_ptr<GuiComponent> &comp = mEntries.at(index).data.logo;
-		if (mCarousel.type == VERTICAL_WHEEL || mCarousel.type == HORIZONTAL_WHEEL) {
-			comp->setRotationDegrees(mCarousel.logoRotation * distance);
-			comp->setRotationOrigin(mCarousel.logoRotationOrigin);
-		}
-		comp->setScale(scale);
-		comp->setOpacity((unsigned char)opacity);
-		comp->render(logoTrans);
-	}
-	Renderer::popClipRect();
+{	
+	mCarousel.render(trans);
 }
 
 void SystemView::renderInfoBar(const Transform4x4f& trans)
@@ -1015,18 +1077,92 @@ void SystemView::renderInfoBar(const Transform4x4f& trans)
 	mSystemInfo.render(trans);
 }
 
-#include <unordered_set>
+void SystemView::setExtraRequired(SystemViewData& data, bool required)
+{
+	auto setTexture = [](GuiComponent* extra, const std::function<void(std::shared_ptr<TextureResource>)>& func)
+	{
+		if (extra->isKindOf<ImageComponent>())
+		{
+			auto tex = ((ImageComponent*)extra)->getTexture();
+			if (tex != nullptr)
+				func(tex);
+		}
+	};
+
+	// Disable unloading for textures that will have to display 
+	for (GuiComponent* extra : data.backgroundExtras)
+		setTexture(extra, [required](std::shared_ptr<TextureResource> x) { x->setRequired(required); });
+}
+
+void SystemView::ensureTexture(GuiComponent* extra, TextureLoadMode mode)
+{
+	if (extra == nullptr)
+		return;
+
+	ImageComponent* image = dynamic_cast<ImageComponent*>(extra);
+	if (image != nullptr)
+	{
+		auto tex = image->getTexture();
+		if (tex == nullptr || tex->isLoaded())
+			return;
+
+		tex->reload(mode);
+	}
+
+	for (auto child : extra->enumerateExtraChildrens())
+	{
+		image = dynamic_cast<ImageComponent*>(child);
+		if (image != nullptr)
+		{
+			auto tex = image->getTexture();
+			if (tex == nullptr)
+				return;
+
+			tex->reload(mode);
+		}
+	}
+}
+
+void SystemView::preloadExtraNeighbours(int cursor)
+{
+	// Make sure near textures are in at top position & will be released last if VRAM is required
+	int distances[] = { -2, 2, -1, 1, 0 };
+
+	for (int dx = 0; dx < 5; dx++)
+	{
+		int i = cursor + distances[dx];
+		int index = i % (int)mEntries.size();
+		if (index < 0)
+			index += (int)mEntries.size();
+
+		TextureLoadMode loadMode = abs(distances[dx]) <= 1 ? TextureLoadMode::STANDARD : TextureLoadMode::LOADNOMOVETOTOP;
+
+		auto carousel = mCarousel.asCarousel();
+		if (carousel)
+		{
+			auto logo = carousel->getLogo(index);
+			if (logo)
+				ensureTexture(logo.get(), loadMode);
+		}
+
+		SystemViewData& entry = mEntries.at(index);
+		for (auto extra : entry.backgroundExtras)
+			ensureTexture(extra, loadMode);
+	}
+}
 
 // Draw background extras
 void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upper)
 {
+	int mCursor = mCarousel.getCursorIndex();
+
+	int min = (int)mExtrasCamOffset;
+	int max = (int)(mExtrasCamOffset + 0.99999f);
+
 	int extrasCenter = (int)mExtrasCamOffset;
 
-	// Adding texture loading buffers depending on scrolling speed and status
-	int bufferIndex = getScrollingVelocity() + 1;
-
 	Renderer::pushClipRect(Vector2i::Zero(), Vector2i((int)mSize.x(), (int)mSize.y()));
-	
+
 	std::unordered_set<std::string> allPaths;
 	std::unordered_set<std::string> paths;
 	std::unordered_set<std::string> allValues;
@@ -1038,16 +1174,18 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 		// paths & values must have only the elements that are not common 
 		if (mCursor >= 0 && mCursor < mEntries.size())
 		{
-			for (GuiComponent* extra : mEntries.at(mCursor).data.backgroundExtras)
+			for (GuiComponent* extra : mEntries.at(mCursor).backgroundExtras)
 			{
 				if (extra->getZIndex() < lower || extra->getZIndex() >= upper)
 					continue;
-				
+
 				if (extra->isStaticExtra())
 					continue;
 
 				std::string value = extra->getValue();
-				if (extra->isKindOf<ImageComponent>())
+				if (extra->isKindOf<VideoComponent>())
+					paths.insert(value);
+				else if (extra->isKindOf<ImageComponent>())
 					paths.insert(value);
 				else if (extra->isKindOf<TextComponent>())
 					values.insert(value);
@@ -1056,7 +1194,7 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 			allValues = values;
 			allPaths = paths;
 
-			for (GuiComponent* extra : mEntries.at(mExtrasFadeOldCursor).data.backgroundExtras)
+			for (GuiComponent* extra : mEntries.at(mExtrasFadeOldCursor).backgroundExtras)
 			{
 				if (extra->getZIndex() < lower || extra->getZIndex() >= upper)
 					continue;
@@ -1065,7 +1203,9 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 					continue;
 
 				std::string value = extra->getValue();
-				if (extra->isKindOf<ImageComponent>())
+				if (extra->isKindOf<VideoComponent>())
+					paths.erase(value);
+				else if (extra->isKindOf<ImageComponent>())
 					paths.erase(value);
 				else if (extra->isKindOf<TextComponent>())
 					values.erase(value);
@@ -1075,53 +1215,64 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 		Renderer::pushClipRect(Vector2i((int)trans.translation()[0], (int)trans.translation()[1]), Vector2i((int)mSize.x(), (int)mSize.y()));
 
 		// ExtrasFadeOpacity : Render only items with different paths or values
-		for (GuiComponent* extra : mEntries.at(mExtrasFadeOldCursor).data.backgroundExtras)
+		for (GuiComponent* extra : mEntries.at(mExtrasFadeOldCursor).backgroundExtras)
 		{
 			if (extra->getZIndex() < lower || extra->getZIndex() >= upper)
 				continue;
-			
+
 			if (extra->isStaticExtra())
 				continue;
 
 			std::string value = extra->getValue();
-			if (extra->isKindOf<ImageComponent>())
+			if (extra->isKindOf<ImageComponent>() || extra->isKindOf<VideoComponent>())
 			{
 				if (allPaths.find(value) == allPaths.cend())
-					extra->render(trans);
-				else if (((ImageComponent*)extra)->isTiled() && extra->getPosition() == Vector3f::Zero() && extra->getSize() == Vector2f(Renderer::getScreenWidth(), Renderer::getScreenHeight()))
+				{
+					if (extra->getTag() == "background" || extra->getTag().find("bg-") == 0 || extra->getTag().find("bg_") == 0)
+						extra->render(trans);
+					else
+					{
+						auto opa = extra->getOpacity();
+						extra->setOpacity(mExtrasFadeOpacity * opa);
+						extra->render(trans);
+						extra->setOpacity(opa);
+					}
+				}
+				else if (extra->isKindOf<ImageComponent>() && ((ImageComponent*)extra)->isTiled() && extra->getPosition() == Vector3f::Zero() && extra->getSize() == Vector2f(Renderer::getScreenWidth(), Renderer::getScreenHeight()))
 					extra->render(trans);
 			}
 			else if (extra->isKindOf<TextComponent>() && allValues.find(value) == allValues.cend())
+			{
+				auto opa = extra->getOpacity();
+				extra->setOpacity(mExtrasFadeOpacity * opa);
 				extra->render(trans);
+				extra->setOpacity(opa);
+			}
 		}
 
 		Renderer::popClipRect();
 	}
 
-	for (int i = extrasCenter + logoBuffersLeft[bufferIndex]; i <= extrasCenter + logoBuffersRight[bufferIndex]; i++)
+	for (int i = min; i <= max; i++)
 	{
-		int index = i;
-		while (index < 0)
+		int index = i % (int)mEntries.size();
+		if (index < 0)
 			index += (int)mEntries.size();
-		while (index >= (int)mEntries.size())
-			index -= (int)mEntries.size();
 
 		if (mExtrasFadeOpacity && (index == mExtrasFadeOldCursor || index != mCursor))
 			continue;
 
-		//Only render selected system when not showing
-		if (!mShowing && index != mCursor)
+		// Only render selected system when not showing
+		if (!isShowing() && index != mCursor)
 			continue;
 
-		Entry& entry = mEntries.at(index);
-		
 		Vector2i size = Vector2i(Math::round(mSize.x()), Math::round(mSize.y()));
 
 		Transform4x4f extrasTrans = trans;
-		if (mCarousel.type == HORIZONTAL || mCarousel.type == HORIZONTAL_WHEEL)
+		if (mExtraTransitionHorizontal) //.type == HORIZONTAL || mCarousel.type == HORIZONTAL_WHEEL)
 		{
 			extrasTrans.translate(Vector3f((i - mExtrasCamOffset) * mSize.x(), 0, 0));
-		
+
 			if (extrasTrans.translation()[0] >= 0 && extrasTrans.translation()[0] <= Renderer::getScreenWidth() && extrasTrans.translation()[0] + mSize.x() > Renderer::getScreenWidth())
 				size.x() = Renderer::getScreenWidth() - extrasTrans.translation()[0];
 		}
@@ -1133,7 +1284,8 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 				size.y() = Renderer::getScreenHeight() - extrasTrans.translation()[1];
 		}
 
-		if (!Renderer::isVisibleOnScreen(extrasTrans.translation()[0], extrasTrans.translation()[1], mSize.x(), mSize.y()))
+		auto rectExtra = Renderer::getScreenRect(extrasTrans, mSize);
+		if (!Renderer::isVisibleOnScreen(rectExtra))
 			continue;
 
 		if (mExtrasFadeOpacity && mExtrasFadeOldCursor == index)
@@ -1141,26 +1293,51 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 
 		Renderer::pushClipRect(Vector2i(Math::round(extrasTrans.translation()[0]), Math::round(extrasTrans.translation()[1])), Vector2i(Math::round(size.x()), Math::round(size.y())));
 
-		for (GuiComponent* extra : mEntries.at(index).data.backgroundExtras)
+		for (GuiComponent* extra : mEntries.at(index).backgroundExtras)
 		{
 			if (extra->getZIndex() < lower || extra->getZIndex() >= upper)
 				continue;
-								
+
 			// ExtrasFadeOpacity : Apply opacity only on elements that are not common with the original view
 			if (mExtrasFadeOpacity && !extra->isStaticExtra())
 			{
+				auto xt = extrasTrans;
+
+				// Fade Animation
+				if (mExtrasFadeMove)
+				{
+					float mvs = 48.0f;
+
+					if (mExtraTransitionHorizontal)
+					{
+						if ((mExtrasFadeOldCursor < mCursor && !(mExtrasFadeOldCursor == 0 && mCursor == mEntries.size() - 1)) ||
+							(mCursor == 0 && mExtrasFadeOldCursor == mEntries.size() - 1))
+							xt.translate(Vector3f((mExtrasFadeMove / mvs) * mSize.x(), 0, 0));
+						else
+							xt.translate(Vector3f(-(mExtrasFadeMove / mvs) * mSize.x(), 0, 0));
+					}
+					else
+					{
+						if ((mExtrasFadeOldCursor < mCursor && !(mExtrasFadeOldCursor == 0 && mCursor == mEntries.size() - 1)) ||
+							(mCursor == 0 && mExtrasFadeOldCursor == mEntries.size() - 1))
+							xt.translate(Vector3f(0, (mExtrasFadeMove / mvs) * mSize.y(), 0));
+						else
+							xt.translate(Vector3f(0, -(mExtrasFadeMove / mvs) * mSize.y(), 0));
+					}
+				}
+
 				std::string value = extra->getValue();
-				if (extra->isKindOf<ImageComponent>())
+				if (extra->isKindOf<ImageComponent>() || extra->isKindOf<VideoComponent>())
 				{
 					if (paths.find(value) != paths.cend())
-					{							
+					{
 						auto opa = extra->getOpacity();
 						extra->setOpacity((1.0f - mExtrasFadeOpacity) * opa);
-						extra->render(extra->isStaticExtra() ? trans : extrasTrans);
+						extra->render(extra->isStaticExtra() ? trans : xt);
 						extra->setOpacity(opa);
 						continue;
-					}								
-					else if (((ImageComponent*)extra)->isTiled() && extra->getPosition() == Vector3f::Zero() && extra->getSize() == Vector2f(Renderer::getScreenWidth(), Renderer::getScreenHeight()))
+					}
+					else if (extra->isKindOf<ImageComponent>() && ((ImageComponent*)extra)->isTiled() && extra->getPosition() == Vector3f::Zero() && extra->getSize() == Vector2f(Renderer::getScreenWidth(), Renderer::getScreenHeight()))
 					{
 						auto opa = extra->getOpacity();
 						extra->setOpacity((1.0f - mExtrasFadeOpacity) * opa);
@@ -1178,7 +1355,7 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 					continue;
 				}
 			}
-			
+
 			if (extra->isStaticExtra())
 			{
 				bool popClip = false;
@@ -1215,54 +1392,33 @@ void SystemView::renderExtras(const Transform4x4f& trans, float lower, float upp
 				extra->render(extrasTrans);
 		}
 
-		Renderer::popClipRect();		
+		Renderer::popClipRect();
 	}
 
 	Renderer::popClipRect();
 }
 
-void SystemView::renderFade(const Transform4x4f& trans)
-{
-	// fade extras if necessary
-	if (mExtrasFadeOpacity)
-	{
-		unsigned int fadeColor = 0x00000000 | (unsigned char)(mExtrasFadeOpacity * 255);
-		Renderer::setMatrix(trans);
-		//Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), fadeColor, fadeColor);
-	}
-}
-
 // Populate the system carousel with the legacy values
-void  SystemView::getDefaultElements(void)
+void SystemView::getDefaultElements()
 {
+	// Transitions
+	mExtraTransitionType = "";
+	mExtraTransitionSpeed = 500.0f;
+	mExtraTransitionHorizontal = true;
+
 	// Carousel
-	mCarousel.type = HORIZONTAL;
-	mCarousel.logoAlignment = ALIGN_CENTER;
-	mCarousel.size.x() = mSize.x();
-	mCarousel.size.y() = 0.2325f * mSize.y();
-	mCarousel.pos.x() = 0.0f;
-	mCarousel.pos.y() = 0.5f * (mSize.y() - mCarousel.size.y());
-	mCarousel.origin.x() = 0.0f;
-	mCarousel.origin.y() = 0.0f;
-	mCarousel.color = 0xFFFFFFD8;
-	mCarousel.colorEnd = 0xFFFFFFD8;
-	mCarousel.colorGradientHorizontal = true;
-	mCarousel.logoScale = 1.2f;
-	mCarousel.logoRotation = 7.5;
-	mCarousel.logoRotationOrigin.x() = -5;
-	mCarousel.logoRotationOrigin.y() = 0.5;
-	mCarousel.logoSize.x() = 0.25f * mSize.x();
-	mCarousel.logoSize.y() = 0.155f * mSize.y();
-	mCarousel.logoPos = Vector2f(-1, -1);
-	mCarousel.maxLogoCount = 3;
-	mCarousel.zIndex = 40;
-	mCarousel.systemInfoDelay = 2000;
-	mCarousel.scrollSound = "";
-	mCarousel.defaultTransition = "";
+	mCarousel.setZIndex(40);
+	mCarousel.setDefaultZIndex(40);
+	mCarousel.setSize(mSize.x(), 0.2325f * mSize.y());
+	mCarousel.setPosition(0.0f, 0.5f * (mSize.y() - mCarousel.getSize().y()));
+
+	auto carousel = mCarousel.asCarousel();
+	if (carousel)
+		carousel->setDefaultBackground(0xFFFFFFD8, 0xFFFFFFD8, true);
 
 	// System Info Bar
-	mSystemInfo.setSize(mSize.x(), mSystemInfo.getFont()->getLetterHeight()*2.2f);
-	mSystemInfo.setPosition(0, (mCarousel.pos.y() + mCarousel.size.y() - 0.2f));
+	mSystemInfo.setSize(mSize.x(), mSystemInfo.getFont()->getLetterHeight() * 2.2f);
+	mSystemInfo.setPosition(0, (mCarousel.getPosition().y() + mCarousel.getSize().y() - 0.2f));
 	mSystemInfo.setBackgroundColor(0xDDDDDDD8);
 	mSystemInfo.setRenderBackground(true);
 	mSystemInfo.setFont(Font::get((int)(0.035f * mSize.y()), Font::getDefaultPath()));
@@ -1270,103 +1426,46 @@ void  SystemView::getDefaultElements(void)
 	mSystemInfo.setZIndex(50);
 	mSystemInfo.setDefaultZIndex(50);
 
-	if (mStaticBackground != nullptr)
-	{
-		delete mStaticBackground;
-		mStaticBackground = nullptr;
-	}
+	for (auto sb : mStaticBackgrounds)
+		delete sb;
 
-	if (mStaticVideoBackground != nullptr)
-	{
-		delete mStaticVideoBackground;
-		mStaticVideoBackground = nullptr;
-	}
+	mStaticBackgrounds.clear();
 }
 
 void SystemView::getCarouselFromTheme(const ThemeData::ThemeElement* elem)
 {
-	if (elem->has("type"))
-	{
-		if (!(elem->get<std::string>("type").compare("vertical")))
-			mCarousel.type = VERTICAL;
-		else if (!(elem->get<std::string>("type").compare("vertical_wheel")))
-			mCarousel.type = VERTICAL_WHEEL;
-		else if (!(elem->get<std::string>("type").compare("horizontal_wheel")))
-			mCarousel.type = HORIZONTAL_WHEEL;
-		else
-			mCarousel.type = HORIZONTAL;
-	}
-	if (elem->has("size"))
-		mCarousel.size = elem->get<Vector2f>("size") * mSize;
-	if (elem->has("pos"))
-		mCarousel.pos = elem->get<Vector2f>("pos") * mSize;
-	if (elem->has("origin"))
-		mCarousel.origin = elem->get<Vector2f>("origin");
-	if (elem->has("color"))
-	{
-		mCarousel.color = elem->get<unsigned int>("color");
-		mCarousel.colorEnd = mCarousel.color;
-	}
-	if (elem->has("colorEnd"))
-		mCarousel.colorEnd = elem->get<unsigned int>("colorEnd");
-	if (elem->has("gradientType"))
-		mCarousel.colorGradientHorizontal = elem->get<std::string>("gradientType").compare("horizontal");
-	if (elem->has("logoScale"))
-		mCarousel.logoScale = elem->get<float>("logoScale");
-	if (elem->has("logoSize"))
-		mCarousel.logoSize = elem->get<Vector2f>("logoSize") * mSize;
-	if (elem->has("logoPos"))
-		mCarousel.logoPos = elem->get<Vector2f>("logoPos") * mSize;
-	if (elem->has("maxLogoCount"))
-		mCarousel.maxLogoCount = (int)Math::round(elem->get<float>("maxLogoCount"));
-	if (elem->has("zIndex"))
-		mCarousel.zIndex = elem->get<float>("zIndex");
-	if (elem->has("logoRotation"))
-		mCarousel.logoRotation = elem->get<float>("logoRotation");
-	if (elem->has("logoRotationOrigin"))
-		mCarousel.logoRotationOrigin = elem->get<Vector2f>("logoRotationOrigin");
-	if (elem->has("logoAlignment"))
-	{
-		if (!(elem->get<std::string>("logoAlignment").compare("left")))
-			mCarousel.logoAlignment = ALIGN_LEFT;
-		else if (!(elem->get<std::string>("logoAlignment").compare("right")))
-			mCarousel.logoAlignment = ALIGN_RIGHT;
-		else if (!(elem->get<std::string>("logoAlignment").compare("top")))
-			mCarousel.logoAlignment = ALIGN_TOP;
-		else if (!(elem->get<std::string>("logoAlignment").compare("bottom")))
-			mCarousel.logoAlignment = ALIGN_BOTTOM;
-		else
-			mCarousel.logoAlignment = ALIGN_CENTER;
-	}
-
 	if (elem->has("systemInfoDelay"))
-		mCarousel.systemInfoDelay = elem->get<float>("systemInfoDelay");
+		mSystemInfoDelay = elem->get<float>("systemInfoDelay");
 
-	if (elem->has("scrollSound"))
-		mCarousel.scrollSound = elem->get<std::string>("scrollSound");
-
-	if (elem->has("defaultTransition"))
-		mCarousel.defaultTransition = elem->get<std::string>("defaultTransition");
+	if (elem->has("systemInfoCountOnly"))
+		mSystemInfoCountOnly = elem->get<bool>("systemInfoCountOnly");
 }
 
 void SystemView::onShow()
 {
-	GuiComponent::onShow();	
-	mShowing = true;
-	activateExtras(mCursor);
+	GuiComponent::onShow();
 
-	if (mStaticVideoBackground)
-		mStaticVideoBackground->onShow();
+	mCarousel.onShow();
+
+	activateExtras(mCarousel.getCursorIndex());
+
+	for (auto sb : mStaticBackgrounds)
+		sb->onShow();
+
+	if (getSelected() != nullptr)
+		TextToSpeech::getInstance()->say(getSelected()->getFullName());
 }
 
 void SystemView::onHide()
 {
 	GuiComponent::onHide();
-	mShowing = false;
+
+	mCarousel.onHide();
+
 	updateExtras([this](GuiComponent* p) { p->onHide(); });
 
-	if (mStaticVideoBackground)
-		mStaticVideoBackground->onHide();
+	for (auto sb : mStaticBackgrounds)
+		sb->onHide();
 }
 
 void SystemView::onScreenSaverActivate()
@@ -1374,8 +1473,8 @@ void SystemView::onScreenSaverActivate()
 	mScreensaverActive = true;
 	updateExtras([this](GuiComponent* p) { p->onScreenSaverActivate(); });
 
-	if (mStaticVideoBackground)
-		mStaticVideoBackground->onScreenSaverActivate();
+	for (auto sb : mStaticBackgrounds)
+		sb->onScreenSaverActivate();
 }
 
 void SystemView::onScreenSaverDeactivate()
@@ -1383,8 +1482,8 @@ void SystemView::onScreenSaverDeactivate()
 	mScreensaverActive = false;
 	updateExtras([this](GuiComponent* p) { p->onScreenSaverDeactivate(); });
 
-	if (mStaticVideoBackground)
-		mStaticVideoBackground->onScreenSaverDeactivate();
+	for (auto sb : mStaticBackgrounds)
+		sb->onScreenSaverDeactivate();
 }
 
 void SystemView::topWindow(bool isTop)
@@ -1392,21 +1491,15 @@ void SystemView::topWindow(bool isTop)
 	mDisable = !isTop;
 	updateExtras([this, isTop](GuiComponent* p) { p->topWindow(isTop); });
 
-	if (mStaticVideoBackground)
-		mStaticVideoBackground->topWindow(isTop);
+	for (auto sb : mStaticBackgrounds)
+		sb->topWindow(isTop);
 }
 
 void SystemView::updateExtras(const std::function<void(GuiComponent*)>& func)
 {
-	for (int i = 0; i < mEntries.size(); i++)
-	{
-		SystemViewData data = mEntries.at(i).data;
-		for (unsigned int j = 0; j < data.backgroundExtras.size(); j++)
-		{
-			GuiComponent* extra = data.backgroundExtras[j];
+	for (auto& entry : mEntries)
+		for (auto extra : entry.backgroundExtras)
 			func(extra);
-		}
-	}
 }
 
 void SystemView::activateExtras(int cursor, bool activate)
@@ -1414,15 +1507,128 @@ void SystemView::activateExtras(int cursor, bool activate)
 	if (cursor < 0 || cursor >= mEntries.size())
 		return;
 
-	bool show = activate && mShowing && !mScreensaverActive && !mDisable;
 
-	SystemViewData data = mEntries.at(cursor).data;
+	bool show = activate && isShowing() && !mScreensaverActive && !mDisable;
+
+	if (show)
+		preloadExtraNeighbours(cursor);
+
+	SystemViewData& data = mEntries.at(cursor);
 	for (unsigned int j = 0; j < data.backgroundExtras.size(); j++)
 	{
-		GuiComponent *extra = data.backgroundExtras[j];
+		GuiComponent* extra = data.backgroundExtras[j];
+
 		if (show && activate)
+		{
+			ensureTexture(extra, TextureLoadMode::STANDARD);
 			extra->onShow();
+		}
 		else
 			extra->onHide();
 	}
+
+	setExtraRequired(data, activate);
+
+}
+
+SystemData* SystemView::getActiveSystem()
+{
+	int mCursor = mCarousel.getCursorIndex();
+	if (mCursor < 0 || mCursor >= mEntries.size())
+		return nullptr;
+
+	return mEntries[mCursor].object;
+}
+
+bool SystemView::hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult)
+{
+	bool ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
+
+	int mCursor = mCarousel.getCursorIndex();
+	if (mCursor < 0 || mCursor >= mEntries.size())
+		return ret;
+
+	Transform4x4f trans = getTransform() * parentTransform;
+
+	for (auto extra : mEntries[mCursor].backgroundExtras)
+		ret |= extra->hitTest(x, y, trans, pResult);
+
+	ret |= mCarousel.hitTest(x, y, trans, pResult);
+	
+	return ret;
+}
+
+bool SystemView::onMouseClick(int button, bool pressed, int x, int y)
+{
+	if (mCarousel.onMouseClick(button, pressed, x, y))
+		return true;
+
+	if (button == 2 && pressed)
+		showQuickSearch();
+	else if (button == 3 && pressed)
+		showNavigationBar();
+
+	return true;
+}
+
+void SystemView::onMouseMove(int x, int y)
+{
+	mCarousel.onMouseMove(x, y);
+}
+
+bool SystemView::onMouseWheel(int delta)
+{
+	return mCarousel.onMouseWheel(delta);
+}
+
+bool SystemView::onAction(const std::string& action)
+{
+	if (action == "navigationbar" || action == "back")
+	{
+		showNavigationBar();
+		return true;
+	}
+
+	if (action == "search")
+	{
+		showQuickSearch();
+		return true;
+	}
+
+	if (action == "launch" || action == "open")
+	{
+		mCarousel.stopScrolling();
+		ViewController::get()->goToGameList(getSelected());
+		return true;
+	}
+
+	if (action == "random")
+	{
+		mCarousel.setCursor(SystemData::getRandomSystem());
+		return true;
+	}
+
+	if (action == "prev")
+	{
+		mCarousel.moveSelectionBy(-1);
+		return true;
+	}
+
+	if (action == "next")
+	{
+		mCarousel.moveSelectionBy(1);
+		return true;
+	}
+
+	return false;
+}
+
+int SystemView::getCursorIndex()
+{
+	return mCarousel.getCursorIndex();
+}
+
+std::vector<SystemData*> SystemView::getObjects()
+{
+	return mCarousel.getObjects();
 }

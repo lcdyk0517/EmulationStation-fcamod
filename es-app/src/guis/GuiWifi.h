@@ -1,27 +1,31 @@
 #pragma once
-#ifndef ES_APP_GUIS_GUI_WIFI_H
-#define ES_APP_GUIS_GUI_WIFI_H
 
-#include <string>
+#include "GuiComponent.h"
+#include "components/MenuComponent.h"
+#include "components/BusyComponent.h"
 
-#include "guis/GuiSettings.h"
+#include <thread>
 
-// Wi-Fi 列表页 (nmcli 后端), 布局与 ES 其他设置页一致。
-// 有多个无线网口 (如内置 wlan0 + USB 网卡) 时, 列表顶部多一项当前网口,
-// 按下循环切换, 切换后重新扫描并列出该网口的网络。
-class GuiWifi : public GuiSettings
+class GuiWifi : public GuiComponent
 {
 public:
-	explicit GuiWifi(Window* window);
-	GuiWifi(Window* window, std::string iface);
+	GuiWifi(Window* window, const std::string title, std::string data, const std::function<void(std::string)>& onsave);
+	bool input(InputConfig* config, Input input) override;
+	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
 private:
-	void load();
-	void refresh();
-	void connectTo(const std::string& ssid, const std::string& password);
-	void nextInterface();
+	void	load(std::vector<std::string> ssids);
 
-	std::string iface_;
+	void	onSave(const std::string& value);
+	void	onManualInput();
+	void	onRefresh();
+
+	MenuComponent mMenu;
+
+	std::string mTitle;
+	std::string mInitialData;
+
+	std::function<void(std::string)> mSaveFunction;
+
+	bool		mWaitingLoad;
 };
-
-#endif

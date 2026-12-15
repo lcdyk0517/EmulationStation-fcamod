@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_ANIMATED_IMAGE_COMPONENT_H
 #define ES_CORE_COMPONENTS_ANIMATED_IMAGE_COMPONENT_H
@@ -9,7 +8,7 @@ class ImageComponent;
 
 struct AnimationFrame
 {
-	const char* path;
+	std::string path;
 	int time;
 };
 
@@ -24,7 +23,7 @@ class AnimatedImageComponent : public GuiComponent
 {
 public:
 	AnimatedImageComponent(Window* window);
-
+	
 	void load(const AnimationDef* def); // no reference to def is kept after loading is complete
 
 	void reset(); // set to frame 0

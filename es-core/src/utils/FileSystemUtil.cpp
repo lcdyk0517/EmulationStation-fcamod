@@ -1,19 +1,25 @@
-#include <string>
 #define _FILE_OFFSET_BITS 64
 
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
+#include "utils/ZipFile.h"
+#include "utils/md5.h"
+#include "utils/Platform.h"
 
 #include "Settings.h"
 #include <sys/stat.h>
 #include <string.h>
-#include "platform.h"
+#include <algorithm>
+#include <set>
+#include <shared_mutex>
+#include <thread>
 
 #if defined(_WIN32)
 // because windows...
 #include <direct.h>
 #include <Windows.h>
 #include <mutex>
+#include <io.h> 
 #define getcwd _getcwd
 #define mkdir(x,y) _mkdir(x)
 #define snprintf _snprintf
@@ -26,26 +32,35 @@
 #include <unistd.h>
 #include <mutex>
 #endif // _WIN32
+
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
+#include <optional>
+#include <climits>
+
+#include "Paths.h"
 
 namespace Utils
 {
 	namespace FileSystem
-	{
-		static std::string homePath;
-		static std::string exePath;
-		
+	{		
 		struct FileCache
 		{
-			FileCache() {}
-
-			FileCache(bool _exists, bool _dir) 
+			FileCache() 
 			{
-				directory = _dir;
-				exists = _exists;
-				hidden = false;
-				isSymLink = false;
+				_directory = false;
+				_exists = false;
+				_hidden = false;
+				_symlink = false;
+			}
+
+			FileCache(bool exists, bool dir, bool symLink = false)
+			{
+				_directory = dir;
+				_exists = exists;
+				_hidden = false;
+				_symlink = symLink;
 			}
 
 #if WIN32			
@@ -53,169 +68,473 @@ namespace Utils
 			{
 				if (0xFFFFFFFF == dwFileAttributes)
 				{
-					directory = false;
-					exists = false;
-					hidden = false;
-					isSymLink = false;
+					_directory = false;
+					_exists = false;
+					_hidden = false;
+					_symlink = false;
 				}
 				else
 				{
-					exists = true;
-					directory = dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
-					hidden = dwFileAttributes & FILE_ATTRIBUTE_HIDDEN;
-					isSymLink = dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
+					_exists = true;
+					_directory = dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+					_hidden = dwFileAttributes & FILE_ATTRIBUTE_HIDDEN;
+					_symlink = dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
+				}
+			}			
+			
+			FileCache(WIN32_FIND_DATAW& data)
+			{
+				_exists = true;
+				_directory = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+				_hidden = data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN;
+				_symlink = data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
+			}
+
+			static void add(const std::string& key, WIN32_FIND_DATAW& data)
+			{
+				if (!Settings::UseFileCache())
+					return;
+
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
+
+				auto [it, inserted] = mFileCache.try_emplace(hashPath(key), data);
+				if (!inserted)
+				{
+					it->second._exists = true;
+					it->second._directory = data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+					it->second._hidden = data.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN;
+					it->second._symlink = data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
 				}
 			}
-#else
-			FileCache(const std::string& name, dirent* entry)
-			{
-				exists = true;
-				hidden = (getFileName(name)[0] == '.');
-				directory = (entry->d_type == 4); // DT_DIR;
-				isSymLink = (entry->d_type == 10); // DT_LNK;
-			}
 
-			FileCache(dirent* entry, bool _hidden)
+			static void add(const std::string& key, DWORD dwFileAttributes)
 			{
-				exists = true;
-				hidden = _hidden;
-				directory = (entry->d_type == 4); // DT_DIR;
-				isSymLink = (entry->d_type == 10); // DT_LNK;
+				if (!Settings::UseFileCache())
+					return;
+
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
+
+				auto [it, inserted] = mFileCache.try_emplace(hashPath(key), dwFileAttributes); 
+				if (!inserted)
+				{
+					if (0xFFFFFFFF == dwFileAttributes)
+					{
+						it->second._directory = false;
+						it->second._exists = false;
+						it->second._hidden = false;
+						it->second._symlink = false;
+					}
+					else
+					{
+						it->second._exists = true;
+						it->second._directory = dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY;
+						it->second._hidden = dwFileAttributes & FILE_ATTRIBUTE_HIDDEN;
+						it->second._symlink = dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT;
+					}					
+				}
 			}
 #endif
-
-			bool exists;
-			bool directory;
-			bool hidden;
-			bool isSymLink;
 
 			static int fromStat64(const std::string& key, struct stat64* info)
 			{
+#if WIN32			
+				int ret = _wstat64(Utils::String::convertToWideString(key).c_str(), info);
+
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
+				mFileCache.try_emplace(hashPath(key), ret == 0, ret == 0 && S_ISDIR(info->st_mode));				
+#else
 				int ret = stat64(key.c_str(), info);
 
-				std::unique_lock<std::mutex> lock(mFileCacheMutex);
-
 				FileCache cache(ret == 0, false);
-				if (cache.exists)
+				if (cache._exists)
 				{
-					cache.directory = S_ISDIR(info->st_mode);
-#ifndef WIN32
-					cache.isSymLink = S_ISLNK(info->st_mode);
-#endif
+					cache._directory = S_ISDIR(info->st_mode);
+					cache._symlink = S_ISLNK(info->st_mode);
+					if (cache._symlink)
+					{
+						struct stat64 si;
+						if (stat64(resolveSymlink(key).c_str(), &si) == 0)
+							cache._directory = S_ISDIR(si.st_mode);
+					}
 				}
 
-				mFileCache[key] = cache;
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
+				mFileCache[hashPath(key)] = cache;			
+#endif
 
 				return ret;
 			}
 
-			static void add(const std::string& key, FileCache cache)
+			static void add(const std::string& key, bool exists, bool dir, bool symlink = false)
 			{
-				if (!mEnabled)
+				if (!Settings::UseFileCache())
 					return;
 
-				std::unique_lock<std::mutex> lock(mFileCacheMutex);
-				mFileCache[key] = cache;
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
+				auto [it, inserted] = mFileCache.try_emplace(hashPath(key), exists, dir, symlink);
+				if (!inserted)
+				{
+					it->second._exists = exists;
+					it->second._directory = dir;
+					it->second._symlink = symlink;
+				}
 			}
 
-			static FileCache* get(const std::string& key)
+			static void remove(const std::string& key)
 			{
-				if (!mEnabled)
-					return nullptr;
+				if (!Settings::UseFileCache())
+					return;
 
-				std::unique_lock<std::mutex> lock(mFileCacheMutex);
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
 
-				auto it = mFileCache.find(key);
-				if (it != mFileCache.cend())
-					return &it->second;
-
-				it = mFileCache.find(Utils::FileSystem::getParent(key)+"/*");
-				if (it != mFileCache.cend())
+				mFileCache.erase(hashPath(key));
+				
+				auto parent = Utils::FileSystem::getParent(key);
+				while (!parent.empty())
 				{
-					mFileCache[key] = FileCache(false, false);
-					return &mFileCache[key];
-				}				
+					mFileCache.erase(hashPath(parent + "/*"));
+					parent = Utils::FileSystem::getParent(parent);
+				}
+			}
 
-				return nullptr;
+			template<typename Func>
+			static std::optional<bool> queryCacheEntry(const std::string& key, Func func)
+			{
+				if (!Settings::UseFileCache())
+					return std::nullopt;
+
+				auto hash = hashPath(key);
+				{
+					std::shared_lock<std::shared_mutex> lock(mFileCacheMutex);
+					if (auto* e = getCacheEntry(key, hash))
+						return func(e);
+				}
+
+				auto fetched = statKey(key);
+				std::unique_lock<std::shared_mutex> lock(mFileCacheMutex);
+				return func(&insertEntry(hash, key, std::move(fetched)));
+			}
+
+			static std::optional<bool> exists(const std::string& key)
+			{
+				return queryCacheEntry(key, [](const FileCache* e) { return std::optional<bool>(e->_exists); });
+			}
+
+			// Non-blocking probe: returns true if the key's existence is already
+			// recorded in the cache (either exists or known-not-to-exist).
+			// Never calls stat64 — safe to call from the render thread.
+			static bool isCached(const std::string& key)
+			{
+				if (!Settings::UseFileCache())
+					return false;
+
+				auto hash = hashPath(key);
+				std::shared_lock<std::shared_mutex> lock(mFileCacheMutex);
+				if (mFileCache.count(hash))
+					return true;
+				return mFileCache.count(hashPath(Utils::FileSystem::getParent(key) + "/*")) > 0;
+			}
+
+			static std::optional<bool> isRegularFile(const std::string& key)
+			{
+				return queryCacheEntry(key, [](const FileCache* e) { return std::optional<bool>(e->_exists && !e->_directory && !e->_symlink); });
+			}
+
+			static std::optional<bool> isDirectory(const std::string& key)
+			{
+				return queryCacheEntry(key, [](const FileCache* e) { return std::optional<bool>(e->_exists && e->_directory); });
+			}
+
+			static std::optional<bool> isSymlink(const std::string& key)
+			{
+				return queryCacheEntry(key, [](const FileCache* e) { return std::optional<bool>(e->_exists && e->_symlink); });
+			}
+
+			static std::optional<bool> isHidden(const std::string& key)
+			{
+				return queryCacheEntry(key, [&key](const FileCache* e) { return std::optional<bool>(e->_exists && (e->_hidden || getFileName(key)[0] == '.')); });
 			}
 
 			static void resetCache()
 			{
-				std::unique_lock<std::mutex> lock(mFileCacheMutex);
+				std::unique_lock<std::shared_mutex> guard(mFileCacheMutex);
 				mFileCache.clear();
 			}
 
-			static void setEnabled(bool value) { mEnabled = value; }
-
 		private:
-			static std::map<std::string, FileCache> mFileCache;
-			static std::mutex mFileCacheMutex;
-			static bool mEnabled;
+			// Looks up key in the cache. MUST be called under at least a shared_lock.
+			// Returns pointer to the entry if found (including parent-wildcard hits,
+			// which return a static "not exists" sentinel), or nullptr if not cached.
+			static const FileCache* getCacheEntry(const std::string& key, size_t hash)
+			{
+				if (mFileCache.empty())
+					return nullptr;
+
+				auto it = mFileCache.find(hash);
+				if (it != mFileCache.cend())
+					return &it->second;
+
+				it = mFileCache.find(hashPath(Utils::FileSystem::getParent(key) + "/*"));
+				if (it != mFileCache.cend())
+				{
+					static const FileCache notExists(false, false);
+					return &notExists;
+				}
+
+				return nullptr;
+			}
+
+			// Performs filesystem I/O with NO lock held — safe to call concurrently.
+			static FileCache statKey(const std::string& key)
+			{
+#ifdef WIN32
+				return FileCache(GetFileAttributesW(Utils::String::convertToWideString(key).c_str()));
+#else
+				struct stat64 info;
+				int ret = stat64(key.c_str(), &info);
+
+				bool exists = ret == 0;
+				bool directory = exists && S_ISDIR(info.st_mode);
+				bool symlink = exists && S_ISLNK(info.st_mode);
+				if (symlink)
+				{
+					struct stat64 si;
+					if (stat64(resolveSymlink(key).c_str(), &si) == 0)
+						directory = S_ISDIR(si.st_mode);
+				}
+
+				return FileCache(exists, directory, symlink);
+#endif
+			}
+
+			// Inserts a pre-computed entry. MUST be called with exclusive lock held.
+			// Double-checks for races: returns the authoritative entry (ours or a
+			// concurrent thread's insert, whichever arrived first).
+			static const FileCache& insertEntry(size_t hash, const std::string& key, FileCache fetched)
+			{
+				auto it = mFileCache.find(hash);
+				if (it != mFileCache.cend())
+					return it->second;
+
+				it = mFileCache.find(hashPath(Utils::FileSystem::getParent(key) + "/*"));
+				if (it != mFileCache.cend())
+					return mFileCache.try_emplace(hash, false, false).first->second;
+
+				return mFileCache.try_emplace(hash, std::move(fetched)).first->second;
+			}
+
+			bool _exists;
+			bool _directory;
+			bool _hidden;
+			bool _symlink;
+
+			static std::unordered_map<size_t, FileCache> mFileCache;
+			static std::shared_mutex mFileCacheMutex;
+
+			static size_t hashPath(const std::string& path) 
+			{ 
+				return std::hash<std::string>{}(getGenericPath(path));
+			}
 		};
 
-		std::map<std::string, FileCache> FileCache::mFileCache;
-		std::mutex FileCache::mFileCacheMutex;
-		bool FileCache::mEnabled = false;
+		std::unordered_map<size_t, FileCache> FileCache::mFileCache;
+		std::shared_mutex FileCache::mFileCacheMutex;
 
-		FileSystemCacheActivator::FileSystemCacheActivator()
+		void FileSystemCache::reset()
 		{
-			if (mReferenceCount == 0)
-			{
-				FileCache::setEnabled(true);
-				FileCache::resetCache();
-			}
-
-			mReferenceCount++;
+			FileCache::resetCache();
 		}
 
-		FileSystemCacheActivator::~FileSystemCacheActivator()
+		void FileSystemCache::reset(const std::string& file)
 		{
-			mReferenceCount--;
-
-			if (mReferenceCount <= 0)
-			{
-				FileCache::setEnabled(false);
-				FileCache::resetCache();
-			}
+			FileCache::remove(file);
 		}
 
-		int FileSystemCacheActivator::mReferenceCount = 0;
-			   
-		fileList getDirInfo(const std::string& _path/*, const bool _recursive*/)
+	// Methods
+
+		stringList getDirContent(const std::string& _path, const bool _recursive, const bool includeHidden)
 		{
 			std::string path = getGenericPath(_path);
-			fileList  contentList;
+			stringList  contentList;
 
 			// only parse the directory, if it's a directory
-			if (isDirectory(path))
+			if(isDirectory(path))
 			{
-				FileCache::add(path + "/*", FileCache(true, true));
+				// tell filecache we enumerated the folder
+				FileCache::add(path + "/*", true, true);
 
 #if defined(_WIN32)
 				WIN32_FIND_DATAW findData;
 				std::string      wildcard = path + "/*";
-
-				HANDLE hFind = FindFirstFileExW(std::wstring(wildcard.begin(), wildcard.end()).c_str(),
-					FINDEX_INFO_LEVELS::FindExInfoStandard, &findData, FINDEX_SEARCH_OPS::FindExSearchNameMatch
+				
+				HANDLE hFind = FindFirstFileExW(Utils::String::convertToWideString(wildcard).c_str(),
+					FINDEX_INFO_LEVELS::FindExInfoBasic, &findData, FINDEX_SEARCH_OPS::FindExSearchNameMatch
 					, NULL, FIND_FIRST_EX_LARGE_FETCH);
 
 				if (hFind != INVALID_HANDLE_VALUE)
 				{
+					std::string pathPrefix = path + "/";
+
 					// loop over all files in the directory
 					do
 					{
-						std::string name = Utils::String::convertFromWideString(findData.cFileName);
-						
-						if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY && name == "." || name == "..")
+						if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY && 
+							(findData.cFileName[0] == L'.' && (findData.cFileName[1] == L'\0' || (findData.cFileName[1] == L'.' && findData.cFileName[2] == L'\0'))))
 							continue;
 
-						FileInfo fi;
-						fi.path = path + "/" + getGenericPath(name);
+						std::string fullName = getGenericPath(pathPrefix + Utils::String::convertFromWideString(findData.cFileName));
+						FileCache::add(fullName, findData);
+
+						if (!includeHidden && (findData.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) == FILE_ATTRIBUTE_HIDDEN)
+							continue;
+
+						contentList.push_back(fullName);
+
+						if (_recursive && (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY)
+						{
+							for (auto item : getDirContent(fullName, true, includeHidden))
+								contentList.push_back(item);
+						}
+					} while (FindNextFileW(hFind, &findData));
+
+					FindClose(hFind);
+				}
+#else // _WIN32
+				DIR* dir = opendir(path.c_str());
+
+				if(dir != NULL)
+				{
+					struct dirent* entry;
+
+					// loop over all files in the directory
+					while((entry = readdir(dir)) != NULL)
+					{
+						std::string name(entry->d_name);
+
+						// ignore "." and ".."
+						if((name != ".") && (name != ".."))
+						{
+							std::string fullName(getGenericPath(path + "/" + name));
+							
+							bool hidden = getFileName(fullName)[0] == '.';
+							bool directory = false;							
+
+							if (entry->d_type == 10)
+							{
+								struct stat64 info;
+								if (stat64(resolveSymlink(fullName).c_str(), &info) == 0)
+									directory = S_ISDIR(info.st_mode);
+								else
+									directory = false;
+							}
+							else
+								directory = (entry->d_type == 4);
+
+							FileCache::add(fullName, true, directory, entry->d_type == 10);
+
+							if (!includeHidden && hidden)
+								continue;
+
+							contentList.push_back(fullName);
+
+							if (_recursive && directory)
+							{
+								for (auto item : getDirContent(fullName, true, includeHidden))
+									contentList.push_back(item);
+							}
+						}
+					}
+
+					closedir(dir);
+				}
+#endif // _WIN32
+
+			}
+
+			// sort the content list
+			// contentList.sort();
+
+			// return the content list
+			return contentList;
+
+		} // getDirContent
+
+#if WIN32
+		static time_t to_time_t(FILETIME& ft)
+		{
+			ULARGE_INTEGER ull;
+			ull.LowPart = ft.dwLowDateTime;
+			ull.HighPart = ft.dwHighDateTime;
+			time_t ret = (ull.QuadPart / 10000000ULL - 11644473600ULL);
+			return ret;
+		}
+#endif
+
+		fileList getDirectoryFiles(const std::string& _path)
+		{
+			std::string path = getGenericPath(_path);
+			fileList  contentList;
+
+			// tell filecache we enumerated the folder
+			FileCache::add(path + "/*", true, true);
+
+			// only parse the directory, if it's a directory
+			// if (isDirectory(path))
+			{			
+#if defined(_WIN32)
+
+				if (_path.empty() || _path == "\\" || _path == "/")
+				{
+					char drive = 'A';
+
+					DWORD uDriveMask = ::GetLogicalDrives();
+					while (uDriveMask)
+					{
+						if (uDriveMask & 1)
+						{
+							contentList.emplace_back();
+							FileInfo& fi = contentList.back();												
+							fi.path = std::string(1, drive) + ":";
+							fi.hidden = false;
+							fi.directory = true;							
+						}
+
+						drive++;
+						uDriveMask >>= 1;
+					}
+
+					return contentList;
+				}
+
+				WIN32_FIND_DATAW findData;
+				std::string      wildcard = path + "/*";
+				
+				HANDLE hFind = FindFirstFileExW(Utils::String::convertToWideString(wildcard).c_str(),
+					FINDEX_INFO_LEVELS::FindExInfoBasic, &findData, FINDEX_SEARCH_OPS::FindExSearchNameMatch
+					, NULL, FIND_FIRST_EX_LARGE_FETCH);
+
+				if (hFind != INVALID_HANDLE_VALUE)
+				{
+					std::string pathPrefix = path + "/";
+
+					// loop over all files in the directory
+					do
+					{
+						if (findData.cFileName == nullptr)
+							continue;
+
+						if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY &&
+							(findData.cFileName[0] == '.' && (findData.cFileName[1] == '.' || findData.cFileName[1] == 0)))
+							continue;
+
+						contentList.emplace_back();
+						FileInfo& fi = contentList.back();						
+						fi.path = pathPrefix + Utils::String::convertFromWideString(findData.cFileName);
 						fi.hidden = (findData.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) == FILE_ATTRIBUTE_HIDDEN;
 						fi.directory = (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY;
-						contentList.push_back(fi);			
+						fi.lastWriteTime = to_time_t(findData.ftLastWriteTime);						
 
-						FileCache::add(fi.path, FileCache((DWORD)findData.dwFileAttributes));
+						FileCache::add(fi.path, findData);						
 					} 
 					while (FindNextFileW(hFind, &findData));
 
@@ -236,15 +555,27 @@ namespace Utils
 						// ignore "." and ".."
 						if ((name != ".") && (name != ".."))
 						{
-							std::string fullName(path + "/" + getGenericPath(name));
+							std::string fullName(getGenericPath(path + "/" + name));
 
 							FileInfo fi;
 							fi.path = fullName;
-							fi.hidden = Utils::FileSystem::isHidden(fullName);
-							fi.directory = (entry->d_type == 4); // DT_DIR;
+							fi.hidden = getFileName(fullName)[0] == '.';
+
+							if (entry->d_type == 10) // DT_LNK
+							{
+								struct stat64 si;
+								if (stat64(resolveSymlink(fullName).c_str(), &si) == 0)
+									fi.directory = S_ISDIR(si.st_mode);
+								else
+									fi.directory = false;
+							}
+							else
+								fi.directory = (entry->d_type == 4); // DT_DIR;
+
+							FileCache::add(fullName, true, fi.directory, entry->d_type == 10);
+
+							//DT_LNK
 							contentList.push_back(fi);
-
-							FileCache::add(fullName, FileCache(entry, fi.hidden));
 						}
 					}
 
@@ -257,99 +588,11 @@ namespace Utils
 			// return the content list
 			return contentList;
 
-		} // getDirContent
-		
-		stringList getDirContent(const std::string& _path, const bool _recursive, const bool includeHidden)
-		{
-			std::string path = getGenericPath(_path);
-			stringList  contentList;
-
-			// only parse the directory, if it's a directory
-			if(isDirectory(path))
-			{		
-				FileCache::add(path + "/*", FileCache(true, true));
-
-#if defined(_WIN32)
-				WIN32_FIND_DATAW findData;
-				std::string      wildcard = path + "/*";
-				
-				HANDLE hFind = FindFirstFileExW(std::wstring(wildcard.begin(), wildcard.end()).c_str(),
-					FINDEX_INFO_LEVELS::FindExInfoStandard, &findData, FINDEX_SEARCH_OPS::FindExSearchNameMatch
-					, NULL, FIND_FIRST_EX_LARGE_FETCH);
-
-				if(hFind != INVALID_HANDLE_VALUE)
-				{
-					// loop over all files in the directory
-					do
-					{
-						std::string name = Utils::String::convertFromWideString(findData.cFileName);
-
-						// ignore "." and ".."
-						if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY && name == "." || name == "..")
-							continue;
-
-						std::string fullName(path + "/" + getGenericPath(name));
-
-						if (!includeHidden && (findData.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) == FILE_ATTRIBUTE_HIDDEN)
-							continue;
-							
-						contentList.push_back(fullName);
-
-						FileCache::add(fullName, FileCache((DWORD)findData.dwFileAttributes));
-
-						if (_recursive && (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == FILE_ATTRIBUTE_DIRECTORY)
-						{
-							for (auto child : getDirContent(fullName, true, includeHidden))
-								contentList.push_back(child);
-						}
-					}
-					while(FindNextFileW(hFind, &findData));
-
-					FindClose(hFind);
-				}
-#else // _WIN32
-				DIR* dir = opendir(path.c_str());
-
-				if(dir != NULL)
-				{
-					struct dirent* entry;
-
-					// loop over all files in the directory
-					while((entry = readdir(dir)) != NULL)
-					{
-						std::string name(entry->d_name);
-
-						// ignore "." and ".."
-						if((name != ".") && (name != ".."))
-						{
-							std::string fullName(getGenericPath(path + "/" + name));
-
-							FileCache::add(fullName, FileCache(fullName, entry));
-
-							if (!includeHidden && Utils::FileSystem::isHidden(fullName))
-								continue;
-
-							contentList.push_back(fullName);
-							
-							if(_recursive && isDirectory(fullName))
-								contentList.merge(getDirContent(fullName, true));
-						}
-					}
-
-					closedir(dir);
-				}
-#endif // _WIN32
-
-			}
-
-			// return the content list
-			return contentList;
-
-		} // getDirContent
+		} // getDirectoryFiles
 
 		std::vector<std::string> getPathList(const std::string& _path)
 		{
-			std::vector<std::string> pathList;
+			std::vector<std::string>  pathList;
 			std::string path  = getGenericPath(_path);
 			size_t      start = 0;
 			size_t      end   = 0;
@@ -372,97 +615,28 @@ namespace Utils
 
 		} // getPathList
 
-		void setHomePath(const std::string& _path)
-		{
-			homePath = Utils::FileSystem::getGenericPath(_path);
-		}
-
-		std::string getHomePath()
-		{
-			// only construct the homepath once
-			if (homePath.length())
-				return homePath;
-
-			// check if "getExePath()/.emulationstation/es_systems.cfg" exists
-			if (Utils::FileSystem::exists(getExePath() + "/.emulationstation/es_systems.cfg"))
-				homePath = getExePath();
-
-			// check for HOME environment variable
-			if (!homePath.length())
-			{
-				char* envHome = getenv("HOME");
-				if (envHome)
-					homePath = getGenericPath(envHome);
-			}
-
-#if defined(_WIN32)
-			// on Windows we need to check HOMEDRIVE and HOMEPATH
-			if (!homePath.length())
-			{
-				char* envHomeDrive = getenv("HOMEDRIVE");
-				char* envHomePath = getenv("HOMEPATH");
-				if (envHomeDrive && envHomePath)
-					homePath = getGenericPath(std::string(envHomeDrive) + "/" + envHomePath);
-			}
-#endif // _WIN32
-
-			// no homepath found, fall back to current working directory
-			if (!homePath.length())
-				homePath = getCWDPath();
-
-			homePath = getGenericPath(homePath);
-
-			// return constructed homepath
-			return homePath;
-
-		} // getHomePath
-
 		std::string getCWDPath()
 		{
-			char temp[512];
-			return (getcwd(temp, 512) ? getGenericPath(temp) : "");
-		} // getCWDPath
-
-		void setExePath(const std::string& _path)
-		{
-			constexpr int path_max = 32767;
-#if defined(_WIN32)
-			std::wstring result(path_max, 0);
-			if (GetModuleFileNameW(nullptr, &result[0], path_max) != 0) {
-				exePath = getCanonicalPath(Utils::String::convertFromWideString(result));
-			}
-#else
-			std::string result(path_max, 0);
-			if (readlink("/proc/self/exe", &result[0], path_max) != -1) {
-				exePath = getCanonicalPath(result);
-			}
-#endif
-			// If the native implementations fail, fallback to argv[0]
-			if (exePath.empty()) {
-				exePath = getCanonicalPath(_path);
-			}
-			if (isRegularFile(exePath)) {
-				exePath = getParent(exePath);
-			}
-		} // setExePath
-
-		std::string getExePath()
-		{
-			// return constructed exepath
-			return exePath;
-
-		} // getExePath
+			// return current working directory path
+			char temp[2048];
+			return (getcwd(temp, 2048) ? getGenericPath(temp) : "");
+		}
 
 		std::string getPreferredPath(const std::string& _path)
 		{
+#if _WIN32
 			std::string path   = _path;
-			size_t      offset = std::string::npos;
-#if defined(_WIN32)
+
 			// convert '/' to '\\'
+
+			size_t      offset = std::string::npos;
 			while((offset = path.find('/')) != std::string::npos)
 				path.replace(offset, 1, "\\");
-#endif // _WIN32
+
 			return path;
+#else
+			return _path;
+#endif
 		}
 
 		std::string getGenericPath(const std::string& _path)
@@ -474,12 +648,12 @@ namespace Utils
 			size_t      offset = std::string::npos;
 
 			// remove "\\\\?\\"
-			if((path.find("\\\\?\\")) == 0)
+			if(path[0] == '\\' && (path.find("\\\\?\\")) == 0)
 				path.erase(0, 4);
 
 			// convert '\\' to '/'
-			while((offset = path.find('\\')) != std::string::npos)
-				path.replace(offset, 1 ,"/");
+			while ((offset = path.find('\\')) != std::string::npos)
+				path[offset] = '/';// .replace(offset, 1, "/");
 
 			// remove double '/'
 			while((offset = path.find("//")) != std::string::npos)
@@ -491,8 +665,7 @@ namespace Utils
 
 			// return generic path
 			return path;
-
-		} // getGenericPath
+		}
 
 		std::string getEscapedPath(const std::string& _path)
 		{
@@ -529,137 +702,142 @@ namespace Utils
 			return path;
 #endif // _WIN32
 
-		} // getEscapedPath
+		}
 
 		std::string getCanonicalPath(const std::string& _path)
 		{
 			// temporary hack for builtin resources
-			if(_path.size() >= 2 && _path[0] == ':' && _path[1] == '/')
+			if (_path.size() >= 2 && _path[0] == ':' && _path[1] == '/')
 				return _path;
 
 #if WIN32
-			std::string path = _path[0] == '.' ? getAbsolutePath(_path) : getGenericPath(_path);
-			if (path.find("./") == std::string::npos)
+			std::string path = _path[0] == '.' ? getAbsolutePath(_path) : _path;
+			if (path.find("./") == std::string::npos && path.find(".\\") == std::string::npos)
 				return path;
 #else
-			std::string path = exists(_path) ? getAbsolutePath(_path) : getGenericPath(_path);
+			// For absolute paths, skip the stat — exists() is only needed to resolve
+			// relative paths, and getAbsolutePath() on an already-absolute path is a no-op.
+			std::string path = isAbsolute(_path) ? getGenericPath(_path) : (exists(_path) ? getAbsolutePath(_path) : getGenericPath(_path));
+			// Early return if there are no . or .. components to normalize
+			if (path.find("/.") == std::string::npos)
+				return path;
 #endif
+			
+			int indexes[32];
+			int index = -1;
+			char fp[4096];
 
-			// cleanup path
-			bool scan = true;
-			while(scan)
+			int pos = 0;
+			int ofs = 0;
+
+			bool pointset = false;
+			bool twopointset = false;
+
+			for (int i = 0; i < path.size(); i++)
 			{
-				auto pathList = getPathList(path);
+				char c = path[i];
 
-				path.clear();
-				scan = false;
-
-				for(auto it = pathList.cbegin(); it != pathList.cend(); ++it)
+				if (c == '/' || c == '\\')
 				{
-					// ignore empty
-					if((*it).empty())
-						continue;
-
-					// remove "/./"
-					if((*it) == ".")
-						continue;
-
-					// resolve "/../"
-					if((*it) == "..")
+					if (twopointset)
 					{
-						path = getParent(path);
+						if (index > 0)
+							pos = indexes[--index] + 1;
+
+						twopointset = false;
+						pointset = false;
 						continue;
 					}
-
-#if defined(_WIN32)
-					// append folder to path
-					path += (path.size() == 0) ? (*it) : ("/" + (*it));
-#else // _WIN32
-					// append folder to path
-					path += ("/" + (*it));
-
-
-					// resolve symlink
-					if(isSymlink(path))
+					else if (pointset)
 					{
-						std::string resolved = resolveSymlink(path);
-
-						if(resolved.empty())
-							return "";
-
-						if(isAbsolute(resolved))
-							path = resolved;
-						else
-							path = getParent(path) + "/" + resolved;
-
-						for(++it; it != pathList.cend(); ++it)
-							path += (path.size() == 0) ? (*it) : ("/" + (*it));
-
-						scan = true;
-						break;
+						pos = indexes[index] + 1;
+						pointset = false;
+						continue;
 					}
-#endif // _WIN32
+					else
+						indexes[++index] = pos;
+
+					fp[pos++] = '/';
+					continue;
 				}
+				else if (c == '.')
+				{
+					if (pointset)
+					{
+						twopointset = true;
+						pointset = false;
+					}
+					else if (index >= 0 && i > 0 && (path[i-1] == '/' || path[i - 1] == '\\'))
+						pointset = true;
+				}
+				else
+				{
+					twopointset = false;
+					pointset = false;
+				}
+
+				fp[pos++] = c;
 			}
 
-			// return canonical path
-			return path;
+			fp[pos] = 0;
+			return fp;			
 
-		} // getCanonicalPath
+		}
 
 		std::string getAbsolutePath(const std::string& _path, const std::string& _base)
 		{
-			if (_path.empty() || isAbsolute(_path))
+			if (isAbsolute(_path))
 				return getGenericPath(_path);
 
 			return getCanonicalPath(_base + "/" + _path);
-		} // getAbsolutePath
+		}
 
 		std::string getParent(const std::string& _path)
-		{
-			std::string path   = getGenericPath(_path);
-			size_t      offset = std::string::npos;
-
-			// find last '/' and erase it
-			if((offset = path.find_last_of('/')) != std::string::npos)
-				return path.erase(offset);
-
-			// no parent found
-			return path;
-
-		} // getParent
+		{			
+			for (int i = _path.size() - 1; i > 0; i--)
+				if (_path[i] == '/' || _path[i] == '\\')
+					return _path.substr(0, i);
+			
+			return "";
+		}
 
 		std::string getFileName(const std::string& _path)
 		{
-			std::string path   = getGenericPath(_path);
-			size_t      offset = std::string::npos;
+			for (int i = _path.size() - 1; i > 0; i--)
+				if (_path[i] == '/' || _path[i] == '\\')
+					return _path.substr(i + 1);
 
-			// find last '/' and return the filename
-			if((offset = path.find_last_of('/')) != std::string::npos)
-				return ((path[offset + 1] == 0) ? "." : std::string(path, offset + 1));
-
-			// no '/' found, entire path is a filename
-			return path;
-
-		} // getFileName
+			return _path;
+		}
 
 		std::string getStem(const std::string& _path)
 		{
-			std::string fileName = getFileName(_path);
-			size_t      offset   = std::string::npos;
+			int lastPathSplit = 0;
+			int extPos = -1;
 
-			// empty fileName
-			if(fileName == ".")
-				return fileName;
+			auto* p = _path.c_str();
+			for (int i = _path.size() - 1 ; i >= 0 ; i--)
+			{
+				if (extPos < 0 && p[i] == '.')
+					extPos = i;
 
-			// find last '.' and erase the extension
-			if((offset = fileName.find_last_of('.')) != std::string::npos)
-				return fileName.erase(offset);
+				if (p[i] == '/' || p[i] == '\\')
+				{
+					lastPathSplit = i + 1;
+					break;
+				}
+			}
 
-			// no '.' found, filename has no extension
-			return fileName;
+			if (extPos < 0)
+			{
+				if (lastPathSplit == 0)
+					return _path;
 
-		} // getStem
+				return _path.substr(lastPathSplit);
+			}
+
+			return _path.substr(lastPathSplit, extPos - lastPathSplit);
+		}
 
 		std::string getExtension(const std::string& _path, bool withPoint)
 		{
@@ -678,23 +856,36 @@ namespace Utils
 			return "";
 		}
 
-		/*std::string getExtension(const std::string& _path)
+		std::string changeExtension(const std::string& _path, const std::string& extension)
 		{
-			std::string fileName = getFileName(_path);
-			size_t      offset   = std::string::npos;
+			if (_path.empty())
+				return _path;
 
-			// empty fileName
-			if(fileName == ".")
-				return fileName;
+			std::string str = _path;
+			int length = _path.length();
+			while (--length >= 0)
+			{
+				char ch = _path[length];
+				if (ch == '.')
+				{
+					str = _path.substr(0, length);
+					break;
+				}
 
-			// find last '.' and return the extension
-			if((offset = fileName.find_last_of('.')) != std::string::npos)
-				return std::string(fileName, offset);
+				if (((ch == '/') || (ch == '\\')) || (ch == ':'))
+					break;
+			}
 
-			// no '.' found, filename has no extension
-			return ".";
+			if (extension.empty())
+				return str;
 
-		} */ // getExtension
+			if (extension.length() == 0 || extension[0] != '.')
+				str = str + ".";
+
+			return str + extension;
+		}
+
+
 
 		std::string resolveRelativePath(const std::string& _path, const std::string& _relativeTo, const bool _allowHome)
 		{
@@ -706,12 +897,17 @@ namespace Utils
 				return getGenericPath(_relativeTo);
 
 			// replace '.' with relativeTo
-			if((_path[0] == '.') && (_path[1] == '/' || _path[1] == '\\'))
+			if ((_path[0] == '.') && (_path[1] == '/' || _path[1] == '\\'))
+			{
+				if (_path[2] == '.' && (_path[3] == '.' || _path[3] == '/' || _path[3] == '\\')) // ./.. or ././ ?
+					return getCanonicalPath(_relativeTo + &(_path[1]));
+
 				return getGenericPath(_relativeTo + &(_path[1]));
+			}
 
 			// replace '~' with homePath
 			if(_allowHome && (_path[0] == '~') && (_path[1] == '/' || _path[1] == '\\'))
-				return getCanonicalPath(getHomePath() + &(_path[1]));
+				return getCanonicalPath(Paths::getHomePath() + &(_path[1]));
 
 			// nothing to resolve
 			return getGenericPath(_path);
@@ -723,9 +919,12 @@ namespace Utils
 			if (_relativeTo.empty())
 				return _path;
 
+			if (_path[0] == '.' && _path[1] == '/')
+				return _path;
+
 			if (_path == _relativeTo)
 				return "";
-
+			
 			bool        contains = false;
 			std::string path     = removeCommonPath(_path, _relativeTo, contains);
 
@@ -736,14 +935,41 @@ namespace Utils
 			}
 
 			if(_allowHome)
-			{
-				path = removeCommonPath(_path, getHomePath(), contains);
+			{				
+				auto from_dirs = getPathList(Paths::getHomePath());
+				auto to_dirs = getPathList(_path);
 
-				if(contains)
+				if (from_dirs.size() == 0 || to_dirs.size() == 0 || from_dirs[0] != to_dirs[0])
+					return path;
+
+				std::string output;
+				output.reserve(_path.size());
+				output = "~/";
+
+				std::vector<std::string>::const_iterator to_it = to_dirs.begin(), to_end = to_dirs.end(), from_it = from_dirs.begin(), from_end = from_dirs.end();
+
+				while ((to_it != to_end) && (from_it != from_end) && *to_it == *from_it)
 				{
-					// success
-					return ("~/" + path);
+					++to_it;
+					++from_it;
 				}
+
+				while (from_it != from_end)
+				{
+					output += "../";
+					++from_it;
+				}
+
+				while (to_it != to_end)
+				{
+					output += *to_it;
+					++to_it;
+
+					if (to_it != to_end)
+						output += "/";
+				}
+
+				return output;
 			}
 
 			// nothing to resolve
@@ -792,11 +1018,20 @@ namespace Utils
 			struct stat info;
 
 			// check if lstat succeeded
-			if(lstat(path.c_str(), &info) == 0)
+			if (lstat(path.c_str(), &info) == 0)
 			{
-				resolved.resize(info.st_size);
-				if(readlink(path.c_str(), (char*)resolved.data(), resolved.size()) > 0)
-					resolved = getGenericPath(resolved);
+				resolved.resize(4096);
+
+				int cnt = readlink(path.c_str(), (char*)resolved.data(), resolved.size());
+				if (cnt > 0)
+				{
+					resolved.resize(cnt);
+
+					if (resolved[0] == '/')
+						resolved = getGenericPath(resolved);
+					else
+						resolved = getAbsolutePath(resolved, getParent(path));
+				}
 			}
 #endif // _WIN32
 
@@ -805,89 +1040,100 @@ namespace Utils
 
 		} // resolveSymlink
 
+		bool removeDirectory(const std::string& _path)
+		{
+			std::string path = getGenericPath(_path);
+
+			// don't remove if it doesn't exists
+			if (!exists(path, false))
+				return true;
+
+			FileCache::remove(path);
+#if WIN32			
+			return RemoveDirectoryW(Utils::String::convertToWideString(getPreferredPath(_path)).c_str());
+#else
+			return (rmdir(path.c_str()) == 0);
+#endif
+		}
+
 		bool removeFile(const std::string& _path)
 		{
 			std::string path = getGenericPath(_path);
 
 			// don't remove if it doesn't exists
-			if(!exists(path))
+			if (!exists(path, false))
 				return true;
+
+			FileCache::remove(path);
+#if WIN32			
+			if (isDirectory(_path))
+				return RemoveDirectoryW(Utils::String::convertToWideString(getPreferredPath(_path)).c_str());
+						
+			if (!DeleteFileW(Utils::String::convertToWideString(_path).c_str()))
+			{
+				SetFileAttributesW(Utils::String::convertToWideString(_path).c_str(), FILE_ATTRIBUTE_NORMAL);
+				return DeleteFileW(Utils::String::convertToWideString(_path).c_str());
+			}
+
+			return true;
+#else
+			if (isDirectory(_path))
+				return (rmdir(path.c_str()) == 0);
 
 			// try to remove file
 			return (unlink(path.c_str()) == 0);
+#endif
 
-		} // removeFile
-
-		bool copyFile(const std::string src, const std::string dst)
-		{
-			std::string path = getGenericPath(src);
-			std::string pathD = getGenericPath(dst);
-
-			// don't remove if it doesn't exists
-			if (!exists(path))
-				return true;
-
-			char buf[512];
-			size_t size;
-
-			FILE* source = fopen(path.c_str(), "rb");
-			if (source == nullptr)
-				return false;
-
-			FILE* dest = fopen(pathD.c_str(), "wb");
-			if (dest == nullptr)
-			{
-				fclose(source);
-				return false;
-			}
-
-			while (size = fread(buf, 1, 512, source))
-				fwrite(buf, 1, size, dest);			
-
-			fclose(dest);
-			fclose(source);
-
-			return true;
 		} // removeFile
 
 		bool createDirectory(const std::string& _path)
 		{
-			FileCache::resetCache();
-
 			std::string path = getGenericPath(_path);
 
 			// don't create if it already exists
-			if(exists(path))
+			if (exists(path, false))
 				return true;
 
+			FileCache::remove(path);
+
+#ifdef WIN32	
+			if (::CreateDirectoryW(Utils::String::convertToWideString(_path).c_str(), nullptr))
+				return true;
+#endif
+
 			// try to create directory
-			if(mkdir(path.c_str(), 0755) == 0)
+			if (mkdir(path.c_str(), 0755) == 0)
 				return true;
 
 			// failed to create directory, try to create the parent
 			std::string parent = getParent(path);
 
 			// only try to create parent if it's not identical to path
-			if(parent != path)
+			if (parent != path)
 				createDirectory(parent);
-
+						
 			// try to create directory again now that the parent should exist
-			return (mkdir(path.c_str(), 0755) == 0);
+			if (mkdir(path.c_str(), 0755) == 0)
+				return true;
 
+			return false;
 		} // createDirectory
 
-		bool exists(const std::string& _path)
-		{				
+		bool exists(const std::string& _path, bool enableCache)
+		{
 			if (_path.empty())
 				return false;
 
-			auto it = FileCache::get(_path);
-			if (it != nullptr)
-				return it->exists;
+			if (enableCache)
+			{
+				auto val = FileCache::exists(_path);
+				if (val)
+					return *val;
+			}
 
 #ifdef WIN32			
-			DWORD dwAttr = GetFileAttributes(_path.c_str());
-			FileCache::add(_path, FileCache(dwAttr));
+			DWORD dwAttr = GetFileAttributesW(Utils::String::convertToWideString(_path).c_str());
+			FileCache::add(_path, dwAttr);
 			if (0xFFFFFFFF == dwAttr)
 				return false;
 
@@ -895,32 +1141,16 @@ namespace Utils
 #else
 			std::string path = getGenericPath(_path);
 			struct stat64 info;
-			
-			// check if stat64 succeeded
+
 			return FileCache::fromStat64(path, &info) == 0;
 #endif
 		} // exists
 
-		size_t getFileSize(const std::string& _path)
-		{
-			if (!exists(_path))
-				return 0;
-
-			std::string path = getGenericPath(_path);
-			struct stat64 info;
-
-			// check if stat64 succeeded
-			if ((stat64(path.c_str(), &info) == 0))
-				return (size_t) info.st_size;
-
-			return 0;
-		}
-
 		bool isAbsolute(const std::string& _path)
 		{
-			if (_path.size() >= 2 && _path[0] == ':' && _path[1] == '/')
+			if(_path.size() >= 2 && _path[0] == ':' && _path[1] == '/')
 				return true;
-
+		
 			std::string path = getGenericPath(_path);
 
 #ifdef WIN32
@@ -933,9 +1163,8 @@ namespace Utils
 
 		bool isRegularFile(const std::string& _path)
 		{
-			auto it = FileCache::get(_path);
-			if (it != nullptr)
-				return it->exists && !it->directory && !it->isSymLink;
+			auto it = FileCache::isRegularFile(_path);
+			if (it) return *it;
 
 			std::string path = getGenericPath(_path);
 			struct stat64 info;
@@ -951,24 +1180,27 @@ namespace Utils
 
 		bool isDirectory(const std::string& _path)
 		{
-			if (_path.empty())
-				return false;
-				
-			auto it = FileCache::get(_path);
-			if (it != nullptr && !it->isSymLink)
-				return it->exists && it->directory;
+			auto it = FileCache::isDirectory(_path);
+			if (it) return *it;
 
 #ifdef WIN32
-			DWORD dwAttr = GetFileAttributes(_path.c_str());
-			FileCache::add(_path, FileCache(dwAttr));
-			return (dwAttr != INVALID_FILE_ATTRIBUTES) && (dwAttr & FILE_ATTRIBUTE_DIRECTORY);		
-#else
+			// check for symlink attribute
+			DWORD dwAttributes = GetFileAttributesW(Utils::String::convertToWideString(_path).c_str());
+			FileCache::add(_path, dwAttributes);
+			return (dwAttributes != INVALID_FILE_ATTRIBUTES) && (dwAttributes & FILE_ATTRIBUTE_DIRECTORY);
+#else // _WIN32
 			std::string path = getGenericPath(_path);
 			struct stat64 info;
 
 			// check if stat succeeded
 			if (FileCache::fromStat64(path, &info) != 0) //if(stat64(path.c_str(), &info) != 0)
 				return false;
+
+			if (S_ISLNK(info.st_mode))
+			{
+				if (FileCache::fromStat64(resolveSymlink(path), &info) != 0) //if(stat64(path.c_str(), &info) != 0)
+					return false;
+			}
 
 			// check for S_IFDIR attribute
 			return (S_ISDIR(info.st_mode));
@@ -977,20 +1209,20 @@ namespace Utils
 
 		bool isSymlink(const std::string& _path)
 		{		
-			if (_path.empty())
-				return false;
-
-			auto it = FileCache::get(_path);
-			if (it != nullptr)
-				return it->exists && it->isSymLink;
+			auto it = FileCache::isSymlink(_path);
+			if (it) return *it;
 				
 			std::string path = getGenericPath(_path);
 
 #ifdef WIN32
 			// check for symlink attribute
-			DWORD Attributes = GetFileAttributes(path.c_str());
-			FileCache::add(_path, FileCache(Attributes));
-			return (Attributes != INVALID_FILE_ATTRIBUTES) && (Attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+			DWORD dwAttributes = GetFileAttributes(path.c_str());
+			FileCache::add(_path, dwAttributes);
+			if((dwAttributes != INVALID_FILE_ATTRIBUTES) && (dwAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+				return true;
+
+			// not a symlink
+			return false;
 #else // WIN32
 			struct stat64 info;
 
@@ -1006,36 +1238,30 @@ namespace Utils
 
 		bool isHidden(const std::string& _path)
 		{
-			if (_path.empty())
-				return false;
-				
-			auto it = FileCache::get(_path);
-			if (it != nullptr)
-				return it->exists && it->hidden;
+			auto it = FileCache::isHidden(_path);
+			if (it) return *it;
 
 			std::string path = getGenericPath(_path);
 
 #ifdef WIN32
 			// check for hidden attribute
-			DWORD Attributes = GetFileAttributes(path.c_str());
-			FileCache::add(_path, FileCache(Attributes));
-			return (Attributes != INVALID_FILE_ATTRIBUTES && Attributes & FILE_ATTRIBUTE_HIDDEN);				
+			DWORD dwAttributes = GetFileAttributes(path.c_str());
+			FileCache::add(_path, dwAttributes);
+			if ((dwAttributes != INVALID_FILE_ATTRIBUTES) && (dwAttributes & FILE_ATTRIBUTE_HIDDEN))
+				return true;
 #endif // _WIN32
 
-			// filenames starting with . are hidden in linux, we do not do this check for windows as well
+			// Filenames starting with . are hidden in linux, we do this check for windows as well
 			if (getFileName(path)[0] == '.')
 				return true;
-
-			// not hidden
+		
 			return false;
-
-		} // isHidden
-
+		}
 
 		std::string combine(const std::string& _path, const std::string& filename)
 		{
 			std::string gp = getGenericPath(_path);
-			
+
 			if (Utils::String::startsWith(filename, "/.."))
 			{
 				auto f = getPathList(filename);
@@ -1076,6 +1302,12 @@ namespace Utils
 				}
 			}
 
+			if (gp.empty())
+				return filename;
+			else if (Utils::String::endsWith(gp, ":/"))
+				return gp + filename;
+			else if (Utils::String::endsWith(gp, ":"))
+				return gp + "/" + filename;
 
 			if (!Utils::String::endsWith(gp, "/") && !Utils::String::endsWith(gp, "\\"))
 				if (!Utils::String::startsWith(filename, "/") && !Utils::String::startsWith(filename, "\\"))
@@ -1084,21 +1316,490 @@ namespace Utils
 			return gp + filename;
 		}
 
-		std::string	readAllText(const std::string fileName)
+		unsigned long long getFileSize(const std::string& _path)
 		{
-			std::ifstream t(fileName);
+			std::string path = getGenericPath(_path);
+			struct stat64 info;
+
+
+#if defined(_WIN32)
+			if ((_wstat64(Utils::String::convertToWideString(path).c_str(), &info) == 0))
+				return (unsigned long long)info.st_size;
+#else
+			// check if stat64 succeeded
+			if ((stat64(path.c_str(), &info) == 0))
+				return (unsigned long long)info.st_size;
+#endif
+
+			return 0;
+		}
+
+		Utils::Time::DateTime getFileCreationDate(const std::string& _path)
+		{
+			std::string path = getGenericPath(_path);
+			struct stat64 info;
+
+			// check if stat64 succeeded
+#if defined(_WIN32)
+			if ((_wstat64(Utils::String::convertToWideString(path).c_str(), &info) == 0))
+				return Utils::Time::DateTime(info.st_ctime);
+#else
+			if ((stat64(path.c_str(), &info) == 0))
+				return Utils::Time::DateTime(info.st_ctime);
+#endif
+			return Utils::Time::DateTime();
+		}
+
+		Utils::Time::DateTime getFileModificationDate(const std::string& _path)
+		{
+			std::string path = getGenericPath(_path);
+			struct stat64 info;
+
+			// check if stat64 succeeded
+#if defined(_WIN32)
+			if ((_wstat64(Utils::String::convertToWideString(path).c_str(), &info) == 0))
+				return Utils::Time::DateTime(info.st_mtime);
+#else
+			if ((stat64(path.c_str(), &info) == 0))
+				return Utils::Time::DateTime(info.st_mtime);
+#endif
+			return Utils::Time::DateTime();
+		}
+
+		static void skipUtf8Bom(std::ifstream& file) 
+		{
+			if (!file.is_open())
+				return;
+
+			char bom[3];
+			if (file.read(bom, 3) && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')			
+				return;
+			
+			file.seekg(0);
+		}
+
+		std::vector<char> readAllBytes(const std::string& fileName)
+		{
+			std::ifstream file(WINSTRINGW(fileName), std::ios::binary | std::ios::ate);
+			if (!file.is_open())
+				return {};
+
+			std::streampos size = file.tellg();			
+			if (size <= 0 || size == LLONG_MAX)
+				return {};
+
+			file.seekg(0, std::ios::beg);
+			
+			std::vector<char> buffer(size);			
+			if (!file.read(buffer.data(), size))
+				return {};
+
+			return buffer;
+		}
+
+		std::list<std::string> readAllLines(const std::string& fileName)
+		{
+			std::list<std::string> lines;
+
+			std::ifstream file(WINSTRINGW(fileName));
+			if (!file.is_open()) 
+				return lines;
+
+			skipUtf8Bom(file);
+
+			std::string line;
+			while (std::getline(file, line))
+				lines.push_back(line);
+
+			file.close();
+			return lines;
+		}
+
+		std::string	readAllText(const std::string& fileName)
+		{
+			std::ifstream t(WINSTRINGW(fileName));
+
+			skipUtf8Bom(t);
+
 			std::stringstream buffer;
 			buffer << t.rdbuf();
 			return buffer.str();
 		}
 
-		void writeAllText(const std::string fileName, const std::string text)
+		void writeAllText(const std::string& fileName, const std::string& text)
 		{
-			std::fstream fs;
-			fs.open(fileName.c_str(), std::fstream::out);
-			fs << text;
-			fs.close();
+#if defined(_WIN32)
+			FILE* file = _wfopen(Utils::String::convertToWideString(fileName).c_str(), L"wb");
+#else
+			FILE* file = fopen(fileName.c_str(), "wb");
+#endif
+			if (file == nullptr)
+				return;		
+
+			void* buffer = (void*) text.data();
+			size_t size = text.size();
+
+			fwrite(buffer, 1, size, file);
+			fclose(file);
+
+			FileCache::remove(getGenericPath(fileName));
 		}
+
+		bool renameFile(const std::string& src, const std::string& dst, bool overWrite)
+		{
+			std::string path = getGenericPath(src);			
+			if (!exists(path, false))
+				return true;
+
+			if (overWrite && exists(dst, false))
+				removeFile(dst);
+
+			FileCache::remove(path);
+			FileCache::remove(dst);
+
+#if WIN32			
+			return MoveFileW(Utils::String::convertToWideString(path).c_str(), Utils::String::convertToWideString(dst).c_str());
+#else
+			return std::rename(src.c_str(), dst.c_str()) == 0;
+#endif
+		}
+
+		bool copyFile(const std::string& src, const std::string& dst)
+		{
+			std::string path = getGenericPath(src);
+			std::string pathD = getGenericPath(dst);
+
+			// don't remove if it doesn't exists
+			if (!exists(path, false))
+				return true;
+
+			Utils::FileSystem::createDirectory(Utils::FileSystem::getParent(pathD));
+
+			char buf[512];
+			size_t size;
+
+#if defined(_WIN32)
+			FILE* source = _wfopen(Utils::String::convertToWideString(path).c_str(), L"rb");
+#else
+			FILE* source = fopen(path.c_str(), "rb");
+#endif
+			if (source == nullptr)
+				return false;
+
+#if defined(_WIN32)
+			FILE* dest = _wfopen(Utils::String::convertToWideString(pathD).c_str(), L"wb");
+#else
+			FILE* dest = fopen(pathD.c_str(), "wb");
+#endif
+			if (dest == nullptr)
+			{
+				fclose(source);
+				return false;
+			}
+
+			while (size = fread(buf, 1, 512, source))
+				fwrite(buf, 1, size, dest);
+
+			fclose(dest);
+			fclose(source);
+
+			FileCache::remove(path);
+			FileCache::remove(pathD);
+
+			return true;
+		} // removeFile
+
+		void deleteDirectoryFiles(const std::string& path, bool deleteDirectory)
+		{
+			std::vector<std::string> directories;
+
+			auto files = Utils::FileSystem::getDirContent(path, true, true);
+			std::reverse(std::begin(files), std::end(files));
+			for (auto file : files)
+			{
+				if (Utils::FileSystem::isDirectory(file))
+					directories.push_back(file);
+				else
+					Utils::FileSystem::removeFile(file);
+			}
+
+			for (auto file : directories)
+				removeDirectory(file);
+
+			if (deleteDirectory)
+				removeDirectory(path);
+		}
+
+		std::string megaBytesToString(unsigned long size)
+		{
+			static const char *SIZES[] = { "MB", "GB", "TB" };
+			int div = 0;
+			unsigned long rem = 0;
+
+			while (size >= 1024 && div < (sizeof SIZES / sizeof *SIZES))
+			{
+				rem = (size % 1024);
+				div++;
+				size /= 1024;
+			}
+
+			double size_d = (float)size + (float)rem / 1024.0;
+
+			std::ostringstream out;
+			out.precision(2);
+			out << std::fixed << size_d << " " << SIZES[div];
+			return out.str();
+		}
+
+		std::string kiloBytesToString(unsigned long size)
+		{
+			static const char *SIZES[] = { "KB", "MB", "GB", "TB" };
+			int div = 0;
+			unsigned long rem = 0;
+
+			while (size >= 1024 && div < (sizeof SIZES / sizeof *SIZES))
+			{
+				rem = (size % 1024);
+				div++;
+				size /= 1024;
+			}
+
+			double size_d = (float)size + (float)rem / 1024.0;
+
+			std::ostringstream out;
+			out.precision(2);
+			out << std::fixed << size_d << " " << SIZES[div];
+			return out.str();
+		}
+
+		std::string getTempPath()
+		{
+			static std::string path;
+
+			if (path.empty())
+			{
+#ifdef WIN32
+				// Set tmp files to local drive : usually faster since it's generally a SSD Drive
+				WCHAR lpTempPathBuffer[MAX_PATH];
+				lpTempPathBuffer[0] = 0;
+				DWORD dwRetVal = ::GetTempPathW(MAX_PATH, lpTempPathBuffer);
+				if (dwRetVal > 0 && dwRetVal <= MAX_PATH)
+					path = Utils::FileSystem::getGenericPath(Utils::String::convertFromWideString(lpTempPathBuffer)) + "/emulationstation.tmp";
+				else
+#endif
+					path = Utils::FileSystem::getGenericPath(Paths::getUserEmulationStationPath() + "/tmp");
+			}
+
+			if (!Utils::FileSystem::isDirectory(path))
+				Utils::FileSystem::createDirectory(path);
+
+			return path;
+		}
+
+		std::string getPdfTempPath()
+		{
+			static std::string pdfpath;
+
+			if (pdfpath.empty())
+			{
+#ifdef WIN32
+				// Extract PDFs to local drive : usually faster since it's generally a SSD Drive
+				WCHAR lpTempPathBuffer[MAX_PATH];
+				lpTempPathBuffer[0] = 0;
+				DWORD dwRetVal = ::GetTempPathW(MAX_PATH, lpTempPathBuffer);
+				if (dwRetVal > 0 && dwRetVal <= MAX_PATH)
+					pdfpath = Utils::FileSystem::getGenericPath(Utils::String::convertFromWideString(lpTempPathBuffer)) + "/pdftmp";
+				else
+#endif						
+					pdfpath = Utils::FileSystem::getGenericPath(Paths::getUserEmulationStationPath() + "/pdftmp");
+			}
+
+			if (!Utils::FileSystem::isDirectory(pdfpath))
+				Utils::FileSystem::createDirectory(pdfpath);
+
+			return pdfpath;
+		}
+		
+		std::string getFileCrc32(const std::string& filename)
+		{
+			std::string hex;
+
+#if defined(_WIN32)
+			FILE* file = _wfopen(Utils::String::convertToWideString(filename).c_str(), L"rb");
+#else			
+			FILE* file = fopen(filename.c_str(), "rb");
+#endif
+			if (file)
+			{
+				// Retroarch CRC calculations are limited in size. See encoding_crc32.c
+				#define CRC32_BUFFER_SIZE 1048576
+				#define CRC32_MAX_MB 64
+
+				char* buffer = new char[CRC32_BUFFER_SIZE];
+				if (buffer)
+				{
+					size_t size;
+					unsigned int file_crc32 = 0;
+
+					for (int i = 0; i < CRC32_MAX_MB; i++)
+					{
+						size = fread(buffer, 1, CRC32_BUFFER_SIZE, file);
+						if (size == 0)
+							break;
+
+						file_crc32 = Utils::Zip::ZipFile::computeCRC(file_crc32, buffer, size);
+					}
+
+					hex = Utils::String::toHexString(file_crc32);
+
+					delete[] buffer;
+				}
+
+				fclose(file);
+			}
+
+			return hex;
+		}
+
+		std::string getFileMd5(const std::string& filename)
+		{
+			std::string hex;
+
+#if defined(_WIN32)
+			FILE* file = _wfopen(Utils::String::convertToWideString(filename).c_str(), L"rb");
+#else			
+			FILE* file = fopen(filename.c_str(), "rb");
+#endif
+			if (file)
+			{
+				#define CRCBUFFERSIZE 64 * 1024
+				char* buffer = new char[CRCBUFFERSIZE];
+
+				if (buffer)
+				{
+					MD5 md5;
+
+					size_t size;
+					while (size = fread(buffer, 1, CRCBUFFERSIZE, file))
+						md5.update(buffer, size);
+
+					md5.finalize();
+					hex = md5.hexdigest();
+
+					delete[] buffer;
+				}
+
+				fclose(file);
+			}
+
+			return hex;
+		}		
+
+		static std::set<std::string> _imageExtensions = { ".jpg", ".png", ".jpeg", ".gif", ".webp" };
+		static std::set<std::string> _videoExtensions = { ".mp4", ".avi", ".mkv", ".webm" };
+		static std::set<std::string> _audioExtensions = { ".mp3", ".wav", ".ogg", ".flac", ".mod", ".xm", ".stm", ".s3m", ".far", ".it", ".669", ".mtm", ".opus" };
+
+		bool isSVG(const std::string& _path)
+		{
+			return Utils::String::toLower(Utils::FileSystem::getExtension(_path)) == ".svg";
+		}
+
+		bool isImage(const std::string& _path)
+		{
+			return _imageExtensions.find(Utils::String::toLower(Utils::FileSystem::getExtension(_path))) != _imageExtensions.cend();
+		}
+
+		bool isVideo(const std::string& _path)
+		{
+			return _videoExtensions.find(Utils::String::toLower(Utils::FileSystem::getExtension(_path))) != _videoExtensions.cend();
+		}
+
+		bool isAudio(const std::string& _path)
+		{
+			return _audioExtensions.find(Utils::String::toLower(Utils::FileSystem::getExtension(_path))) != _audioExtensions.cend();
+		}
+
+#ifdef WIN32
+		void splitCommand(const std::string& cmd, std::string* executable, std::string* parameters)
+		{
+			std::string c = Utils::String::trim(cmd);
+			size_t exec_end;
+
+			if (c[0] == '\"')
+			{
+				exec_end = c.find_first_of('\"', 1);
+				if (std::string::npos != exec_end)
+				{
+					*executable = c.substr(1, exec_end - 1);
+					*parameters = c.substr(exec_end + 1);
+				}
+				else
+				{
+					*executable = c.substr(1, exec_end);
+					std::string().swap(*parameters);
+				}
+			}
+			else
+			{
+				exec_end = c.find_first_of(' ', 0);
+				if (std::string::npos != exec_end)
+				{
+					*executable = c.substr(0, exec_end);
+					*parameters = c.substr(exec_end + 1);
+				}
+				else
+				{
+					*executable = c.substr(0, exec_end);
+					std::string().swap(*parameters);
+				}
+			}
+		}
+#endif
+		void preloadFileSystemCache(const std::string& path, bool trySaveStates)
+		{
+			if (path.empty())
+				return;
+
+			if (!Settings::UseFileCache())
+				return;
+
+			static std::set<std::string> preloaded;
+
+			if (preloaded.find(path) != preloaded.cend())
+				return;
+
+			preloaded.insert(path);
+
+			auto doWork = [trySaveStates](std::string* dir)
+			{
+				if (trySaveStates)
+				{
+					std::string systemName = Utils::FileSystem::getFileName(*dir);
+					Utils::FileSystem::getDirContent(Utils::FileSystem::combine(Paths::getSavesPath(), systemName), true);
+				}
+
+				Utils::FileSystem::getDirContent(Utils::FileSystem::combine(*dir, "/images"));
+				Utils::FileSystem::getDirContent(Utils::FileSystem::combine(*dir, "/videos"));
+				Utils::FileSystem::getDirContent(Utils::FileSystem::combine(*dir, "/manuals"));
+
+				delete dir;
+			};
+
+			std::thread thread(doWork, new std::string(path));
+
+#if WIN32		
+			if (Utils::Platform::isWindows10())
+				::SetThreadDescription(thread.native_handle(), L"PreloadFileSystemCache");
+
+			::SetThreadPriority(thread.native_handle(), THREAD_PRIORITY_LOWEST);
+#endif
+
+			thread.detach();
+		}
+
 	} // FileSystem::
 
 } // Utils::
+
+
+

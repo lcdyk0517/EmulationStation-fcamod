@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_MATH_MISC_H
 #define ES_CORE_MATH_MISC_H
@@ -24,6 +23,10 @@ namespace Math
 	float lerp        (const float _start, const float _end, const float _fraction);
 	float smoothStep  (const float _left, const float _right, const float _x);
 	float smootherStep(const float _left, const float _right, const float _x);
+
+	float easeOutCubic(const float _t);
+	float easeOutQuint(const float _t);
+	float easeOutExpo (const float _t);
 
 	namespace Scroll
 	{

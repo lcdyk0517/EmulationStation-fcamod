@@ -1,4 +1,3 @@
-#include <string>
 #include "GridTileComponent.h"
 
 #include "resources/TextureResource.h"
@@ -20,16 +19,19 @@
 
 #define VIDEODELAY	100
 
-GridTileComponent::GridTileComponent(Window* window) : GuiComponent(window), mBackground(window), mLabel(window), mVideo(nullptr), mVideoPlaying(false), mShown(false)
+GridTileComponent::GridTileComponent(Window* window) : GuiComponent(window), mBackground(window), mLabel(window), mVideo(nullptr), mVideoPlaying(false), mHasItemTemplate(false)
 {
+	mHasStandardMarquee = false;
 	mSelectedZoomPercent = 1.0f;
 	mAnimPosition = Vector3f(0, 0);
 	mVideo = nullptr;
 	mMarquee = nullptr;
 	mFavorite = nullptr;
+	mCheevos = nullptr;
 	mImageOverlay = nullptr;
 	mIsDefaultImage = false;
-	
+	mImageLoaded = false;
+
 	mLabelMerged = false;
 
 	resetProperties();
@@ -37,6 +39,7 @@ GridTileComponent::GridTileComponent(Window* window) : GuiComponent(window), mBa
 	mImage = new ImageComponent(mWindow);
 	mImage->setOrigin(0.5f, 0.5f);
 
+	mLabel.setFont(Font::get(FONT_SIZE_SMALL));
 	mLabel.setDefaultZIndex(10);
 
 	addChild(&mBackground);
@@ -59,6 +62,7 @@ void GridTileComponent::resetProperties()
 	mDefaultProperties.Image = mSelectedProperties.Image = GridImageProperties();	
 	mDefaultProperties.Marquee = mSelectedProperties.Marquee = GridImageProperties();
 	mDefaultProperties.Favorite = mSelectedProperties.Favorite = GridImageProperties();
+	mDefaultProperties.Cheevos = mSelectedProperties.Cheevos = GridImageProperties();
 	mDefaultProperties.Background = mSelectedProperties.Background = GridNinePatchProperties();
 
 	mDefaultProperties.Background.centerColor = mDefaultProperties.Background.edgeColor = 0xAAAAEEFF;
@@ -86,6 +90,9 @@ GridTileComponent::~GridTileComponent()
 	if (mFavorite != nullptr)
 		delete mFavorite;
 
+	if (mCheevos != nullptr)
+		delete mCheevos;
+
 	if (mMarquee != nullptr)
 		delete mMarquee;
 
@@ -93,6 +100,7 @@ GridTileComponent::~GridTileComponent()
 		delete mVideo;
 
 	mFavorite = nullptr;
+    mCheevos = nullptr;
 	mMarquee = nullptr;
 	mImage = nullptr;
 	mVideo = nullptr;
@@ -111,9 +119,12 @@ std::shared_ptr<TextureResource> GridTileComponent::getTexture(bool marquee)
 
 void GridTileComponent::resize()
 {
-	auto currentProperties = getCurrentProperties();
+	if (mHasItemTemplate)
+		return;
 
-	Vector2f size = currentProperties.Size;
+	auto& currentProperties = getCurrentProperties();
+
+	Vector2f& size = currentProperties.Size;
 	if (mSize != size)
 		setSize(size);
 
@@ -169,10 +180,16 @@ void GridTileComponent::resize()
 	// Recompute final image size if necessary
 	if (mImage != nullptr && currentProperties.Image.sizeMode == "maxSize")
 	{
-		auto origin = mImage->getOrigin();
-		auto pos = mImage->getPosition();
-		imageSize = mImage->getSize();
-		imageOffset = Vector2f(pos.x() - imageSize.x() * origin.x(), pos.y() - imageSize.y() * origin.y());
+		// If the overlay zindex < image zindex, then keep dimensions
+		if (mImageOverlay != nullptr && mImageOverlay->hasImage() && mImageOverlay->isVisible() && mImageOverlay->getZIndex() < mImage->getZIndex())
+			;
+		else
+		{
+			auto origin = mImage->getOrigin();
+			auto pos = mImage->getPosition();
+			imageSize = mImage->getSize();
+			imageOffset = Vector2f(pos.x() - imageSize.x() * origin.x(), pos.y() - imageSize.y() * origin.y());
+		}
 	}
 	
 	// Text	
@@ -212,6 +229,9 @@ void GridTileComponent::resize()
 	// Other controls ( Favorite / Marquee / Overlay )
 	if (currentProperties.Favorite.Loaded)
 		currentProperties.Favorite.updateImageComponent(mFavorite, imageOffset, imageSize, false);
+	
+    if (currentProperties.Cheevos.Loaded)
+		currentProperties.Cheevos.updateImageComponent(mCheevos, imageOffset, imageSize, false);
 
 	if (currentProperties.Marquee.Loaded)
 		currentProperties.Marquee.updateImageComponent(mMarquee, imageOffset, imageSize, true);
@@ -292,62 +312,136 @@ void GridTileComponent::resize()
 void GridTileComponent::update(int deltaTime)
 {
 	GuiComponent::update(deltaTime);
+	
+	if (hasStoryBoard() && !isStoryBoardRunning())
+		deselectStoryboard(false);
 
-	if (mVideo != nullptr && mVideo->isPlaying() && mVideo->isFading())
+	for (auto comp : enumerateExtraChildrens())
+		if (comp->hasStoryBoard() && !comp->isStoryBoardRunning())
+			comp->deselectStoryboard(false);
+			
+	if (mVideo != nullptr && mVideo->isPlaying() && (mVideo->isFading() || !ALLOWANIMATIONS))
 		resize();
 }
 
 void GridTileComponent::renderBackground(const Transform4x4f& parentTrans)
 {
+	if (mHasItemTemplate)
+		return;
+
 	if (!mVisible)
 		return;
 
-	Transform4x4f trans = getTransform() * parentTrans;
+	Transform4x4f trans = parentTrans * getTransform();
 	mBackground.render(trans);
+
+	if (Settings::DebugMouse() && mIsMouseOver)
+	{
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), 0xFF000033, 0xFF000033);
+	}
 }
 
-void GridTileComponent::renderContent(const Transform4x4f& parentTrans)
+bool GridTileComponent::hasMarquee()
+{
+	return mHasStandardMarquee;
+}
+
+bool GridTileComponent::isMinSizeTile()
+{
+	auto& currentProperties = getCurrentProperties(false);
+	return (currentProperties.Image.sizeMode == "minSize");
+}
+
+void GridTileComponent::renderContent(const Transform4x4f& parentTrans, bool renderBackground)
 {
 	if (!mVisible)
 		return;
 
-	Transform4x4f trans = getTransform() * parentTrans;
+	bool isMaxSizing = getCurrentProperties().Image.sizeMode == "maxSize";
 
-	Vector2f clipPos(trans.translation().x(), trans.translation().y());
-	if (!Renderer::isVisibleOnScreen(clipPos.x(), clipPos.y(), mSize.x(), mSize.y()))
+	if (!mImageLoaded && mImage != nullptr && mImage->getTextureSize() != Vector2i::Zero())
+	{
+		if (isMaxSizing)
+		{
+			mImage->onPaddingChanged();
+			resize();
+		}
+		mImageLoaded = true;
+	}
+
+	Transform4x4f trans = parentTrans * getTransform();
+
+	if (renderBackground && ((isMaxSizing && mImageLoaded) || !isMaxSizing))
+		mBackground.render(trans);
+
+	auto rect = Renderer::getScreenRect(trans, mSize);
+
+	if (mRotation == 0 && trans.r0().y() == 0 && !Renderer::isVisibleOnScreen(rect))
 		return;
 
-	auto currentProperties = getCurrentProperties(false);
+	if (mHasItemTemplate)
+	{
+		for (auto child : mChildren)
+			if (child->isVisible() && child->getExtraType() == ExtraType::EXTRACHILDREN)
+				child->render(trans);
 
-	float padding = currentProperties.Padding.x();
-	float topPadding = currentProperties.Padding.y();
-	float bottomPadding = topPadding;
+		return;
+	}
 
-	if (currentProperties.Label.Visible && !mLabelMerged)
-		bottomPadding = std::max((int)topPadding, (int)(mSize.y() * currentProperties.Label.size.y()));
+	auto& currentProperties = getCurrentProperties(false);
 
-	Vector2i pos((int)Math::round(trans.translation()[0] + padding), (int)Math::round(trans.translation()[1] + topPadding));
-	Vector2i size((int)Math::round(mSize.x() - 2 * padding), (int)Math::round(mSize.y() - topPadding - bottomPadding));
-	
-	bool isDefaultImage = mIsDefaultImage; // && (mCurrentPath == ":/folder.svg" || mCurrentPath == ":/cartridge.svg");
-	bool isMinSize = !isDefaultImage && currentProperties.Image.sizeMode == "minSize";
-
+	bool isMinSize = !mIsDefaultImage && currentProperties.Image.sizeMode == "minSize";
 	if (isMinSize)
-		Renderer::pushClipRect(pos, size);
+	{
+		float padding = currentProperties.Padding.x();
+		float topPadding = currentProperties.Padding.y();
+		float bottomPadding = topPadding;
+
+		if (currentProperties.Label.Visible && !mLabelMerged)
+			bottomPadding = std::max((int)topPadding, (int)(mSize.y() * currentProperties.Label.size.y()));
+
+		Transform4x4f tx = trans;
+		tx.translate(padding, topPadding);
+
+		int x = (int)Math::round(tx.translation()[0]);
+		int y = (int)Math::round(tx.translation()[1]);
+		int w = (int)Math::round((mSize.x() - 2 * padding) * tx.r0().x());
+		int h = (int)Math::round((mSize.y() - topPadding - bottomPadding) * tx.r1().y());
 		
+		Renderer::pushClipRect(x, y, w, h);
+	}
+
+	float refZindex = mImage != NULL ? mImage->getZIndex() : mVideo != nullptr ? mVideo->getZIndex() : 10.0f;
+
+	bool overlayDrawn = false;
+	if (mImageOverlay != nullptr && mImageOverlay->hasImage() && mImageOverlay->isVisible() && mImage != nullptr && mImageOverlay->getZIndex() < refZindex)
+	{
+		mImageOverlay->render(trans);
+		overlayDrawn = true;
+	}
+
+	for (auto child : mChildren)
+		if (child->isVisible() && child->getExtraType() == ExtraType::EXTRACHILDREN && child->getZIndex() < refZindex)
+			child->render(trans);
+
 	if (mImage != NULL)
-	{		
+	{
 		if (!isMinSize || !mSelected || mVideo == nullptr || !(mVideo->isPlaying() && !mVideo->isFading()))
 			mImage->render(trans);
 	}
 
 	if (mSelected && !mVideoPath.empty() && mVideo != nullptr)
 		mVideo->render(trans);
-	
+
 	if (!mLabelMerged && isMinSize)
 		Renderer::popClipRect();
 
 	std::vector<GuiComponent*> zOrdered;
+
+	for (auto child : mChildren)
+		if (child->isVisible() && child->getExtraType() == ExtraType::EXTRACHILDREN && child->getZIndex() >= refZindex)
+			zOrdered.push_back(child);
 
 	if (mMarquee != nullptr && mMarquee->hasImage())
 		zOrdered.push_back(mMarquee);
@@ -357,10 +451,14 @@ void GridTileComponent::renderContent(const Transform4x4f& parentTrans)
 	if (mFavorite != nullptr && mFavorite->hasImage() && mFavorite->isVisible())
 		zOrdered.push_back(mFavorite);
 
-	if (mImageOverlay != nullptr && mImageOverlay->hasImage() && mImageOverlay->isVisible())
+	if (mCheevos != nullptr && mCheevos->hasImage() && mCheevos->isVisible())
+		zOrdered.push_back(mCheevos);
+
+	if (mImageOverlay != nullptr && mImageOverlay->hasImage() && mImageOverlay->isVisible() && !overlayDrawn)
 		zOrdered.push_back(mImageOverlay);
 
-	std::stable_sort(zOrdered.begin(), zOrdered.end(), [](GuiComponent* a, GuiComponent* b) { return b->getZIndex() > a->getZIndex(); });
+	if (zOrdered.size() > 1)
+		std::stable_sort(zOrdered.begin(), zOrdered.end(), [](GuiComponent* a, GuiComponent* b) { return b->getZIndex() > a->getZIndex(); });
 
 	for (auto comp : zOrdered)
 		comp->render(trans);
@@ -374,8 +472,14 @@ void GridTileComponent::render(const Transform4x4f& parentTrans)
 	if (!mVisible)
 		return;
 
-	renderBackground(parentTrans);
-	renderContent(parentTrans);
+	if (Settings::DebugMouse() && mIsMouseOver)
+	{
+		Transform4x4f trans = parentTrans * getTransform();
+		Renderer::setMatrix(trans);
+		Renderer::drawRect(0.0f, 0.0f, mSize.x(), mSize.y(), 0xFF000033, 0xFF000033);
+	}
+
+	renderContent(parentTrans, true);
 }
 
 void GridTileComponent::createMarquee()
@@ -402,6 +506,19 @@ void GridTileComponent::createFavorite()
 	addChild(mFavorite);
 }
 
+void GridTileComponent::createCheevos()
+{
+	if (mCheevos != nullptr)
+		return;
+
+	mCheevos = new ImageComponent(mWindow);
+	mCheevos->setOrigin(0.5f, 0.5f);
+	mCheevos->setDefaultZIndex(15);
+	mCheevos->setVisible(false);
+	
+	addChild(mCheevos);
+}
+
 void GridTileComponent::createImageOverlay()
 {
 	if (mImageOverlay != nullptr)
@@ -420,9 +537,11 @@ void GridTileComponent::createVideo()
 	if (mVideo != nullptr)
 		return;
 
-	mVideo = new VideoVlcComponent(mWindow);
+	auto vlc = new VideoVlcComponent(mWindow);
+	vlc->setEffect(VideoVlcFlags::SIZE);
 
 	// video
+	mVideo = vlc;
 	mVideo->setOrigin(0.5f, 0.5f);
 	mVideo->setStartDelay(VIDEODELAY);
 	mVideo->setDefaultZIndex(11);
@@ -440,14 +559,19 @@ void GridTileComponent::applyThemeToProperties(const ThemeData::ThemeElement* el
 		properties.Size = elem->get<Vector2f>("size") * screen;
 
 	if (elem->has("padding"))
+	{
 		properties.Padding = elem->get<Vector4f>("padding");
+		
+		if (abs(properties.Padding.x()) < 1 && abs(properties.Padding.y()) < 1 && abs(properties.Padding.w()) < 1 && abs(properties.Padding.y()) < 1)
+			properties.Padding *= screen;
+	}
 
 	if (elem && elem->has("selectionMode"))
 		properties.SelectionMode = elem->get<std::string>("selectionMode");		
 
 	// Retrocompatibility for Background properties
 	if (elem->has("backgroundImage"))
-		properties.Background.path = elem->get<std::string>("backgroundImage");
+		properties.Background.setImagePath(elem->get<std::string>("backgroundImage"));
 
 	if (elem->has("backgroundCornerSize"))
 		properties.Background.cornerSize = elem->get<Vector2f>("backgroundCornerSize");
@@ -520,6 +644,8 @@ bool GridImageProperties::applyTheme(const ThemeData::ThemeElement* elem)
 	if (elem && elem->has("roundCorners"))
 		roundCorners = elem->get<float>("roundCorners");
 
+	ThemeData::parseCustomShader(elem, &customShader);
+
 	return true;
 }
 
@@ -565,6 +691,9 @@ bool GridTextProperties::applyTheme(const ThemeData::ThemeElement* elem)
 	if (elem && elem->has("fontPath"))
 		fontPath = elem->get<std::string>("fontPath");
 
+	if (elem && elem->has("padding"))
+		padding = elem->get<Vector4f>("padding");
+
 	if (elem->has("singleLineScroll"))
 		autoScroll = elem->get<bool>("singleLineScroll");
 
@@ -604,13 +733,16 @@ bool GridNinePatchProperties::applyTheme(const ThemeData::ThemeElement* elem)
 		cornerSize = elem->get<Vector2f>("cornerSize");
 
 	if (elem && elem->has("path"))
-		path = elem->get<std::string>("path");
+		setImagePath(elem->get<std::string>("path"));
 
 	if (elem && elem->has("animateColor"))
 		animateColor = elem->get<unsigned int>("animateColor");
 
 	if (elem && elem->has("animateColorTime"))
 		animateTime = elem->get<float>("animateColorTime");
+
+	if (elem && elem->has("padding"))
+		padding = elem->get<Vector4f>("padding");
 
 	return true;
 }
@@ -622,14 +754,49 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 
 	resetProperties();
 
-	const ThemeData::ThemeElement* grid = theme->getElement(view, "gamegrid", "imagegrid");
+	const ThemeData::ThemeElement* grid = theme->getElement(view, view == "system" ? "imagegrid" : "gamegrid", "imagegrid");
+	if (grid)
+	{
+		auto itemTemplate = std::find_if(grid->children.cbegin(), grid->children.cend(), [](const std::pair<std::string, ThemeData::ThemeElement> ss) { return ss.first == "itemTemplate"; });
+		if (itemTemplate != grid->children.cend())
+		{
+			mHasItemTemplate = true;
+			mScaleOrigin = Vector2f::Zero();
+
+			applyStoryboard(&itemTemplate->second);
+			loadThemedChildren(&itemTemplate->second);
+
+			mBackground.setVisible(false);
+
+			if (mImage != nullptr)
+			{
+				removeChild(mImage);
+				delete mImage;
+				mImage = nullptr;
+			}
+
+			if (mVideo != nullptr)
+			{
+				removeChild(mVideo);
+				delete mVideo;
+				mVideo = nullptr;
+			}
+
+			removeChild(&mBackground);
+			removeChild(&mLabel);
+
+			return;
+		}
+	}
+
+	// Old Non-Templated grid
 	if (grid && grid->has("showVideoAtDelay"))
 	{
 		createVideo();
 
-		/*if (theme->getElement(view, "gridtile", "video"))
+		if (theme->getElement(view, "gridtile", "video"))
 			mVideo->applyTheme(theme, view, "gridtile", ThemeFlags::ALL ^ (ThemeFlags::PATH));
-		else */if (theme->getElement(view, "gridtile.video", "video"))
+		else if (theme->getElement(view, "gridtile.video", "video"))
 			mVideo->applyTheme(theme, view, "gridtile.video", ThemeFlags::ALL ^ (ThemeFlags::PATH));
 	}
 	else if (mVideo != nullptr)
@@ -645,6 +812,7 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 	{
 		applyThemeToProperties(elem, mDefaultProperties);
 		applyThemeToProperties(elem, mSelectedProperties);		
+		loadThemedChildren(elem);
 	}
 
 	// Apply theme to the selected gridtile
@@ -673,6 +841,7 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 	elem = theme->getElement(view, "gridtile.marquee", "image");
 	if (elem)
 	{
+		mHasStandardMarquee = true;
 		createMarquee();
 		mMarquee->applyTheme(theme, view, "gridtile.marquee", ThemeFlags::ALL ^ (ThemeFlags::PATH));
 
@@ -686,6 +855,7 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 	}
 	else if (mMarquee != nullptr)
 	{
+		mHasStandardMarquee = false;
 		removeChild(mMarquee);
 		delete mMarquee;
 		mMarquee = nullptr;
@@ -713,6 +883,29 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 		removeChild(mFavorite);
 		delete mFavorite;
 		mFavorite = nullptr;
+	}
+    
+	// Apply theme to the <image name="gridtile.cheevos"> element
+	elem = theme->getElement(view, "gridtile.cheevos", "image");
+	if (elem)
+	{
+		createCheevos();
+		mCheevos->applyTheme(theme, view, "gridtile.cheevos", ThemeFlags::ALL);
+
+		mDefaultProperties.Cheevos.sizeMode = "size";
+		mDefaultProperties.Cheevos.applyTheme(elem);
+		mSelectedProperties.Cheevos = mDefaultProperties.Cheevos;
+
+		// Apply theme to the <image name="gridtile.cheevos:selected"> element
+		elem = theme->getElement(view, "gridtile.cheevos:selected", "image");
+		if (elem)
+			mSelectedProperties.Cheevos.applyTheme(elem);
+	}
+	else if (mCheevos != nullptr)
+	{
+		removeChild(mCheevos);
+		delete mCheevos;
+		mCheevos = nullptr;
 	}
 
 
@@ -771,29 +964,37 @@ void GridTileComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, cons
 				mSelectedProperties.Label.Visible = mDefaultProperties.Label.Visible;
 		}
 	}
-	
-	// Apply theme to the <ninepatch name="gridtile.background"> element		
-	elem = theme->getElement(view, "gridtile.background", "ninepatch");
+
+	// Apply theme to the <ninepatch name="gridtile"> element
+	elem = theme->getElement(view, "gridtile", "ninepatch");
+	if (elem == nullptr) // Apply theme to the <ninepatch name="gridtile.background"> element		
+		elem = theme->getElement(view, "gridtile.background", "ninepatch");
+
 	if (elem != NULL)
 	{
 		mBackground.applyTheme(theme, view, element, properties);
 		mDefaultProperties.Background.applyTheme(elem);		
 		mSelectedProperties.Background.applyTheme(elem);
 	}
-	
-	// Apply theme to the <ninepatch name="gridtile.background:selected"> element
-	elem = theme->getElement(view, "gridtile.background:selected", "ninepatch");
+
+	// Apply theme to the <ninepatch name="gridtile:selected"> element
+	elem = theme->getElement(view, "gridtile:selected", "ninepatch");
+	if (elem == nullptr) // Apply theme to the <ninepatch name="gridtile.background:selected"> element
+		elem = theme->getElement(view, "gridtile.background:selected", "ninepatch");
+
 	if (elem)
 		mSelectedProperties.Background.applyTheme(elem);
 
 	mVideoPlayingProperties = mSelectedProperties;
 
 	if (!mVideoPlayingProperties.Label.applyTheme(theme->getElement(view, "gridtile:videoplaying", "text")))
-		mVideoPlayingProperties.Label.applyTheme(theme->getElement(view, "gridtile.text:videoplaying", "text"));
+		if (!mVideoPlayingProperties.Label.applyTheme(theme->getElement(view, "gridtile.text:videoplaying", "text")))
+			mVideoPlayingProperties.Label = mSelectedProperties.Label;
 
 	mVideoPlayingProperties.Image.applyTheme(theme->getElement(view, "gridtile.image:videoplaying", "image"));
 	mVideoPlayingProperties.Marquee.applyTheme(theme->getElement(view, "gridtile.marquee:videoplaying", "image"));
 	mVideoPlayingProperties.Favorite.applyTheme(theme->getElement(view, "gridtile.favorite:selected", "image"));
+	mVideoPlayingProperties.Cheevos.applyTheme(theme->getElement(view, "gridtile.cheevos:selected", "image"));
 	mVideoPlayingProperties.ImageOverlay.applyTheme(theme->getElement(view, "gridtile.overlay:videoplaying", "image"));
 }
 
@@ -817,6 +1018,9 @@ bool GridTileComponent::isSelected() const
 
 void GridTileComponent::setImage(const std::string& path, bool isDefaultImage)
 {
+	if (mImage == nullptr)
+		return;
+
 	if (path == ":/folder.svg" || path == ":/cartridge.svg")
 		mIsDefaultImage = true;
 	else
@@ -828,10 +1032,11 @@ void GridTileComponent::setImage(const std::string& path, bool isDefaultImage)
 	mCurrentPath = path;
 
 	if (mSelectedProperties.Size.x() > mSize.x())
-		mImage->setImage(path, false, MaxSizeInfo(mSelectedProperties.Size, mSelectedProperties.Image.sizeMode != "maxSize"));
+		mImage->setImage(path, false, MaxSizeInfo(mSelectedProperties.Size, mSelectedProperties.Image.sizeMode != "maxSize"), false);
 	else
-		mImage->setImage(path, false, MaxSizeInfo(mSize, mSelectedProperties.Image.sizeMode != "maxSize"));
+		mImage->setImage(path, false, MaxSizeInfo(mSize, mSelectedProperties.Image.sizeMode != "maxSize"), false);
 
+	mImageLoaded = mImage->getTextureSize() != Vector2i::Zero();
 	resize();
 }
 
@@ -846,10 +1051,19 @@ void GridTileComponent::setMarquee(const std::string& path)
 	mCurrentMarquee = path;
 
 	if (mSelectedProperties.Size.x() > mSize.x())
-		mMarquee->setImage(path, false, MaxSizeInfo(mSelectedProperties.Size));
+		mMarquee->setImage(path, false, MaxSizeInfo(mSelectedProperties.Size), false);
 	else
-		mMarquee->setImage(path, false, MaxSizeInfo(mSize));
+		mMarquee->setImage(path, false, MaxSizeInfo(mSize), false);
 
+	resize();
+}
+
+void GridTileComponent::setCheevos(bool cheevos)
+{
+	if (mCheevos == nullptr)
+		return;
+
+	mCheevos->setVisible(cheevos);
 	resize();
 }
 
@@ -864,6 +1078,8 @@ void GridTileComponent::setFavorite(bool favorite)
 
 void GridTileComponent::resetImages()
 {
+	updateBindings(nullptr);
+
 	setLabel("");
 	setImage("");
 	setMarquee("");
@@ -898,17 +1114,86 @@ void GridTileComponent::setVideo(const std::string& path, float defaultDelay)
 	resize();
 }
 
+void GridTileComponent::handleStoryBoard(bool activate)
+{
+	if (hasStoryBoard() && (isStoryBoardRunning("activate") || isStoryBoardRunning("deactivate")))
+		deselectStoryboard(false);
+
+	if (selectStoryboard(activate ? "activate" : "deactivate"))
+		startStoryboard();
+	else if (selectStoryboard())
+		startStoryboard();
+
+	for (auto comp : enumerateExtraChildrens())
+	{
+		if (comp->isStoryBoardRunning("activate") || comp->isStoryBoardRunning("deactivate"))
+			comp->deselectStoryboard(false);
+
+		if (comp->selectStoryboard(activate ? "activate" : "deactivate"))
+		{
+			comp->startStoryboard();
+			comp->update(0);
+		}
+		else if (comp->selectStoryboard())
+		{
+			if (!comp->isStoryBoardRunning())
+			{
+				comp->startStoryboard();
+				comp->update(0);
+			}
+		}
+		else if (!activate)
+		{
+			if (comp->isStoryBoardRunning("scroll"))
+				comp->deselectStoryboard(false);
+
+			if (comp->selectStoryboard("scroll"))
+			{
+				comp->startStoryboard();
+				comp->update(0);
+			}
+		}
+	}
+}
+
 void GridTileComponent::onShow()
 {
-	GuiComponent::onShow();
-	mShown = true;
+	GuiComponent::onShow();	
+
+	if (mSelected)
+		handleStoryBoard(true);
+	else
+	{
+		if (selectStoryboard())
+			startStoryboard();
+
+		for (auto comp : enumerateExtraChildrens())
+		{
+			if (comp->selectStoryboard())
+				comp->startStoryboard();
+			else if (comp->selectStoryboard("scroll"))
+				comp->startStoryboard();
+		}
+	}
+
 	resize();
 }
 
 void GridTileComponent::onHide()
 {
-	GuiComponent::onHide();
-	mShown = false;
+	GuiComponent::onHide();		
+
+	if (mSelected)
+	{
+		if (hasStoryBoard() && isStoryBoardRunning())
+			deselectStoryboard(true);
+
+		for (auto comp : enumerateExtraChildrens())
+		{
+			if (comp->hasStoryBoard() && comp->isStoryBoardRunning())
+				comp->deselectStoryboard(true);
+		}
+	}
 }
 
 void GridTileComponent::startVideo()
@@ -921,7 +1206,7 @@ void GridTileComponent::startVideo()
 		else
 			mVideo->setResize(mSelectedProperties.Size);
 
-		mVideo->setVideo(mVideoPath);
+		mVideo->setVideo(mVideoPath, false);
 	}
 }
 
@@ -931,23 +1216,46 @@ void GridTileComponent::stopVideo()
 		mVideo->setVideo("");
 }
 
-void GridTileComponent::setSelected(bool selected, bool allowAnimation, Vector3f* pPosition, bool force)
+void GridTileComponent::setSelected(bool selected, bool allowAnimation, Vector3f* pPosition, bool force, bool startsVideo)
 {
-	if (!mShown || !ALLOWANIMATIONS)
+	if (!isShowing() || !ALLOWANIMATIONS)
 		allowAnimation = false;
 
 	if (mSelected == selected && !force)
 	{
-		if (mSelected)
+		if (mHasItemTemplate && !mSelected)
+		{
+			if (selectStoryboard("scroll"))
+				startStoryboard();
+
+			for (auto comp : enumerateExtraChildrens())
+			{
+				if (comp->isStoryBoardRunning("scroll"))
+					comp->deselectStoryboard(false);
+
+				if (comp->selectStoryboard("scroll"))
+					comp->startStoryboard();
+			}
+		}
+		else if (mSelected && startsVideo)
 			startVideo();
 
 		return;
 	}
 
+	if (mSelected != selected)
+		handleStoryBoard(selected);
+
 	mSelected = selected;
 
+	if (mHasItemTemplate)
+		return;
+
 	if (!mSelected)
+	{
+		mBackground.setAnimateTiming(0);
 		stopVideo();
+	}
 
 	if (selected)
 	{
@@ -957,7 +1265,9 @@ void GridTileComponent::setSelected(bool selected, bool allowAnimation, Vector3f
 
 			this->setSelectedZoom(1);
 			mAnimPosition = Vector3f(0, 0, 0);
-			startVideo();
+
+			if (startsVideo)
+				startVideo();
 
 			resize();
 		}
@@ -977,10 +1287,11 @@ void GridTileComponent::setSelected(bool selected, bool allowAnimation, Vector3f
 			};
 
 			cancelAnimation(3);
-			setAnimation(new LambdaAnimation(func, 250), 0, [this] {
+			setAnimation(new LambdaAnimation(func, 250), 0, [this, startsVideo] {
 				this->setSelectedZoom(1);
 				mAnimPosition = Vector3f(0, 0, 0);
-				startVideo();
+				if (startsVideo)
+					startVideo();
 			}, false, 3);
 		}
 	}
@@ -1020,11 +1331,6 @@ void GridTileComponent::setSelectedZoom(float percent)
 
 	mSelectedZoomPercent = percent;
 	resize();
-}
-
-void GridTileComponent::setVisible(bool visible)
-{
-	mVisible = visible;
 }
 
 Vector3f GridTileComponent::getBackgroundPosition()
@@ -1096,6 +1402,8 @@ void GridImageProperties::mixProperties(GridImageProperties& def, GridImagePrope
 	colorEnd = mixColors(def.colorEnd, sel.colorEnd, percent);
 	reflexion = mixVectors(def.reflexion, sel.reflexion, percent);
 	roundCorners = mixFloat(def.roundCorners, sel.roundCorners, percent);
+
+	customShader = percent >= 0.02f ? sel.customShader : def.customShader;
 }
 
 void GridTextProperties::mixProperties(GridTextProperties& def, GridTextProperties& sel, float percent)
@@ -1112,11 +1420,12 @@ void GridTextProperties::mixProperties(GridTextProperties& def, GridTextProperti
 	glowColor = mixColors(def.glowColor, sel.glowColor, percent);
 	glowSize = mixFloat(def.glowSize, sel.glowSize, percent);
 	fontSize = mixFloat(def.fontSize, sel.fontSize, percent);
+	padding = mixVectors(def.padding, sel.padding, percent);
 }
 
-GridTileProperties GridTileComponent::getCurrentProperties(bool mixValues)
-{	
-	GridTileProperties prop = mSelected ? mSelectedProperties : mDefaultProperties;
+GridTileProperties& GridTileComponent::getCurrentProperties(bool mixValues)
+{
+	GridTileProperties& prop = mSelected ? mSelectedProperties : mDefaultProperties;
 
 	if (mSelectedZoomPercent == 0.0f || mSelectedZoomPercent == 1.0f)
 		if (!mSelected || (mVideo != nullptr && !mVideo->isPlaying()))
@@ -1124,13 +1433,15 @@ GridTileProperties GridTileComponent::getCurrentProperties(bool mixValues)
 
 	if (mixValues)
 	{
+		mMixedProperties = prop;
+
 		GridTileProperties* from = &mDefaultProperties;
 		GridTileProperties* to = &mSelectedProperties;
 		float pc = mSelectedZoomPercent;
-
+		
 		if (mSelected && mVideo != nullptr && mVideo->isPlaying())
 		{
-			if (!mVideo->isFading())
+			if (!mVideo->isFading() || !ALLOWANIMATIONS)
 				return mVideoPlayingProperties;
 
 			from = &mSelectedProperties;
@@ -1140,16 +1451,21 @@ GridTileProperties GridTileComponent::getCurrentProperties(bool mixValues)
 			pc = Math::lerp(0, 1, t*t*t + 1);
 		}
 
-		prop.Size = mixVectors(from->Size, to->Size, pc);
-		prop.Padding = mixVectors(from->Padding, to->Padding, pc);
+		mMixedProperties.Size = mixVectors(from->Size, to->Size, pc);
+		mMixedProperties.Padding = mixVectors(from->Padding, to->Padding, pc);
 
-		prop.Label.mixProperties(from->Label, to->Label, pc);
-		prop.Image.mixProperties(from->Image, to->Image, pc);
-		prop.Marquee.mixProperties(from->Marquee, to->Marquee, pc);
-
-		prop.Favorite.mixProperties(from->Favorite, to->Favorite, pc);
-		prop.ImageOverlay.mixProperties(from->ImageOverlay, to->ImageOverlay, pc);
+		mMixedProperties.Label.mixProperties(from->Label, to->Label, pc);
+		mMixedProperties.Image.mixProperties(from->Image, to->Image, pc);
+		mMixedProperties.Marquee.mixProperties(from->Marquee, to->Marquee, pc);
+				
+		mMixedProperties.Favorite.mixProperties(from->Favorite, to->Favorite, pc);
+		mMixedProperties.Cheevos.mixProperties(from->Cheevos, to->Cheevos, pc);
+		mMixedProperties.ImageOverlay.mixProperties(from->ImageOverlay, to->ImageOverlay, pc);
+		
+		return mMixedProperties;
 	}
+	else if (mSelected && mVideo != nullptr && mVideo->isPlaying() && !mVideo->isFading())
+		return mVideoPlayingProperties;
 
 	return prop;
 }
@@ -1168,4 +1484,148 @@ void GridTileComponent::onScreenSaverDeactivate()
 
 	if (mVideo)
 		mVideo->onScreenSaverDeactivate();
+}
+
+void GridTileComponent::forceMarquee(const std::string& path)
+{
+	if (mHasStandardMarquee)
+	{
+		setMarquee(path);
+		return;
+	}
+
+	bool isMarqueeForced = !path.empty();
+
+	if (isMarqueeForced)
+	{
+		if (mMarquee == nullptr)
+		{
+			createMarquee();
+
+			mMarquee->setOrigin(0.5, 0.5);
+			mMarquee->setPosition(0.5, 0.5);
+			mMarquee->setSize(0.5, 0.5);
+			mMarquee->setIsLinear(true);
+
+			mDefaultProperties.Marquee = GridImageProperties();
+			mDefaultProperties.Marquee.size = Vector2f(0.55f, 0.55f);
+			mDefaultProperties.Marquee.Visible = true;
+			mDefaultProperties.Marquee.Loaded = true;
+			mSelectedProperties.Marquee = mDefaultProperties.Marquee;
+			mSelectedProperties.Marquee.size = Vector2f(0.65f, 0.65f);
+		}
+
+		setMarquee(path);
+	}
+	else if (mMarquee != nullptr)
+	{
+		removeChild(mMarquee);
+		delete mMarquee;
+		mMarquee = nullptr;
+
+		mCurrentMarquee = "";
+	}	
+}
+
+static void findGameMedia(GuiComponent* comp, GuiComponent*& media, float& area)
+{
+	if (!comp->isVisible())
+		return;
+
+	auto bindings = comp->getBindingExpressions();
+	auto path = bindings.find("path");
+	if (path != bindings.cend() && path->second.find("{game:") != std::string::npos)
+	{
+		auto image = dynamic_cast<ImageComponent*>(comp);
+		auto video = dynamic_cast<VideoComponent*>(comp);
+		if ((image != nullptr && image->hasImage()) || (video != nullptr && !video->getVideoPath().empty()))
+		{
+			auto size = VideoComponent::getShownMedia(comp)->getSize();
+			if (size.x() * size.y() > area)
+			{
+				media = comp;
+				area = size.x() * size.y();
+			}
+		}
+	}
+
+	for (unsigned int i = 0; i < comp->getChildCount(); i++)
+		findGameMedia(comp->getChild(i), media, area);
+}
+
+GuiComponent* GridTileComponent::getLaunchMedia()
+{
+	if (!mHasItemTemplate)
+		return mImage != nullptr && mImage->hasImage() ? mImage : nullptr;
+
+	GuiComponent* media = nullptr;
+	float area = 0;
+	for (unsigned int i = 0; i < getChildCount(); i++)
+		findGameMedia(getChild(i), media, area);
+
+	return media;
+}
+
+Vector3f GridTileComponent::getLaunchTarget()
+{
+	auto media = getLaunchMedia();
+	if (media == nullptr)
+		return Vector3f(getCenter().x(), getCenter().y(), 0);
+
+	Vector2f center = VideoComponent::getShownMedia(media)->getCenter();
+	for (auto parent = media->getParent(); parent != nullptr && parent != this; parent = parent->getParent())
+		center += parent->getPosition().v2() - parent->getSize() * parent->getOrigin();
+
+	center += mPosition.v2() - mSize * mOrigin;
+	return Vector3f(center.x(), center.y(), 0);
+}
+
+Vector2f GridTileComponent::getLaunchTargetSize()
+{
+	auto media = getLaunchMedia();
+	if (media == nullptr)
+		return getSize();
+
+	return VideoComponent::getShownMedia(media)->getSize();
+}
+
+void GridTileComponent::updateBindings(IBindable* bindable)
+{
+	if (bindable != nullptr)
+	{
+		std::vector<IBindable*> bindables;
+
+		IBindable* currentParent = bindable;
+
+		auto childs = enumerateExtraChildrens();
+		for (auto comp : childs)
+		{
+			auto id = comp->getTag();
+			if (id.empty() || id == comp->getThemeTypeName())
+				continue;
+
+			IBindable* bindable = new ComponentBinding(comp, currentParent);
+			bindables.push_back(bindable);
+
+			currentParent = bindable;
+		}
+
+		GridTemplateBinding localBinding(this, Utils::String::trim(mLabel.getText()), currentParent);
+		GuiComponent::updateBindings(&localBinding);
+
+		for (auto bindable : bindables)
+			delete bindable;
+	}
+	else
+		GuiComponent::updateBindings(bindable);
+}
+
+bool GridTileComponent::hasFavoriteMedia() 
+{ 	
+	for (auto comp : enumerateExtraChildrens())
+		for (auto xp : comp->getBindingExpressions())
+			if (xp.second == "{game:favorite}")
+				return true;
+
+	return mFavorite != nullptr; 
 }

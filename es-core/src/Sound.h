@@ -1,11 +1,11 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_SOUND_H
 #define ES_CORE_SOUND_H
 
+#include "SDL_mixer.h"
 #include <map>
 #include <memory>
-#include "SDL_mixer.h"
+#include <string>
 
 class ThemeData;
 
@@ -13,7 +13,7 @@ class Sound
 {
 	std::string mPath;
 	Mix_Chunk* mSampleData;
-	bool mPlaying;
+	int mPlayingChannel;
 
 public:
 	static std::shared_ptr<Sound> get(const std::string& path);

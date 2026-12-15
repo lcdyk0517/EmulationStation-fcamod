@@ -1,4 +1,3 @@
-#include <string>
 #include "math/Transform4x4f.h"
 
 const Transform4x4f Transform4x4f::operator*(const Transform4x4f& _other) const
@@ -300,6 +299,18 @@ Transform4x4f& Transform4x4f::translate(const Vector3f& _translation)
 	tm[12] += tm[ 0] * tv[0] + tm[ 4] * tv[1] + tm[ 8] * tv[2];
 	tm[13] += tm[ 1] * tv[0] + tm[ 5] * tv[1] + tm[ 9] * tv[2];
 	tm[14] += tm[ 2] * tv[0] + tm[ 6] * tv[1] + tm[10] * tv[2];
+
+	return *this;
+
+} // translate
+
+Transform4x4f& Transform4x4f::translate(const float x, const float y)
+{
+	float*       tm = (float*)this;
+
+	tm[12] += tm[0] * x + tm[4] * y;
+	tm[13] += tm[1] * x + tm[5] * y;
+	tm[14] += tm[2] * x + tm[6] * y;
 
 	return *this;
 

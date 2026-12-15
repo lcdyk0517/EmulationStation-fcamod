@@ -1,12 +1,10 @@
-#include <string>
 #include "CECInput.h"
 
 #ifdef HAVE_LIBCEC
 #include "Log.h"
-#include <libcec/cec.h>
+#include <SDL_events.h>
 #include <iostream> // bad bad cecloader
 #include <libcec/cecloader.h>
-#include <SDL_events.h>
 #ifdef _RPI_
 extern "C" {
 #include <interface/vmcs_host/vc_cecservice.h>
@@ -100,8 +98,9 @@ CECInput::CECInput() : mlibCEC(nullptr)
 	vchi_tv_and_cec_init();
 #endif // _RPI_
 
-	CEC::ICECCallbacks        callbacks;
-	CEC::libcec_configuration config;
+	// CEC::ICECCallbacks        callbacks;
+	// CEC::libcec_configuration config;
+
 	callbacks.Clear();
 	config.Clear();
 
@@ -110,7 +109,7 @@ CECInput::CECInput() : mlibCEC(nullptr)
 	callbacks.keyPress        = &onKeyPress;
 	callbacks.logMessage      = &onLogMessage;
 
-	sprintf(config.strDeviceName, "RetroPie ES");
+	sprintf(config.strDeviceName, "Batocera"); // batocera
 	config.clientVersion   = CEC::LIBCEC_VERSION_CURRENT;
 	config.bActivateSource = 0;
 	config.callbacks       = &callbacks;

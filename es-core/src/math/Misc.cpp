@@ -1,4 +1,3 @@
-#include <string>
 #include "math/Misc.h"
 
 #include <math.h>
@@ -85,6 +84,24 @@ namespace Math
 		return x * x * x * (x * ((x * 6) - 15) + 10);
 
 	} // Math::smootherStep
+
+	float easeOutCubic(const float _t)
+	{
+		float f = Math::lerp(0, 1.01, 1 - pow(1 - _t, 3));
+		return f >= 1.0 ? 1.0 : f;
+	} // Math::easeOutCubic
+
+	float easeOutQuint(const float _t)
+	{
+		float f = Math::lerp(0, 1.01, 1 - pow(1 - _t, 5));
+		return f >= 1.0 ? 1.0 : f;
+	} // Math::easeOutQuint
+
+	float easeOutExpo(const float _t)
+	{
+		float f = Math::lerp(0, 1.01, _t == 1 ? 1 : 1 - pow(2, -10 * _t));
+		return f >= 1.0 ? 1.0 : f;
+	} // Math::easeOutExpo
 
 	namespace Scroll
 	{

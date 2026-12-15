@@ -1,24 +1,19 @@
-#include <string>
 #include <chrono>
 #include <fstream>
 #include <memory>
 #include <thread>
-
 #include "scrapers/GamesDBJSONScraperResources.h"
 #include "utils/FileSystemUtil.h"
-
-
 #include <rapidjson/document.h>
 #include <rapidjson/error/en.h>
 #include "Log.h"
-#include "Settings.h"
+#include "Paths.h"
 
 #ifdef GAMESDB_APIKEY
 using namespace rapidjson;
 
 namespace
 {
-
 constexpr int MAX_WAIT_MS = 90000;
 constexpr int POLL_TIME_MS = 500;
 constexpr int MAX_WAIT_ITER = MAX_WAIT_MS / POLL_TIME_MS;
@@ -48,16 +43,10 @@ void ensureScrapersResourcesDir()
 
 std::string getScrapersResouceDir()
 {
-	return Utils::FileSystem::getGenericPath(
-		Utils::FileSystem::getHomePath() + "/.emulationstation/" + SCRAPER_RESOURCES_DIR);
+	return Utils::FileSystem::getGenericPath(Paths::getUserEmulationStationPath() + std::string("/") + SCRAPER_RESOURCES_DIR);
 }
 
-
-   std::string TheGamesDBJSONRequestResources::getApiKey() const {
-	std::string userKey = Settings::getInstance()->getString("GamesDBApiKey");
-	if (!userKey.empty()) return userKey;
-	return GAMESDB_APIKEY;
-}
+std::string TheGamesDBJSONRequestResources::getApiKey() const { return GAMESDB_APIKEY; }
 
 
 void TheGamesDBJSONRequestResources::prepare()

@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_INPUT_CONFIG_H
 #define ES_CORE_INPUT_CONFIG_H
@@ -10,12 +9,18 @@
 #include <sstream>
 #include <vector>
 
+#ifdef WIN32
+#define INVERTEDINPUTCONFIG
+#endif
+
 namespace pugi { class xml_node; }
 
 #define DEVICE_KEYBOARD -1
 #define DEVICE_CEC      -2
-// batocera
-#define MAX_PLAYERS 1
+#define DEVICE_MOUSE	-3
+#define DEVICE_GUN      -4
+
+#define MAX_PLAYERS 8
 
 extern char* BUTTON_OK;
 extern char* BUTTON_BACK;
@@ -102,18 +107,29 @@ public:
 class InputConfig
 {
 public:
-	InputConfig(int deviceId, const std::string& deviceName, const std::string& deviceGUID);
+	InputConfig(int deviceId, int deviceIndex, const std::string& deviceName, const std::string& deviceGUID, int deviceNbButtons, int deviceNbHats, int deviceNbAxes, const std::string& devicePath = ""); 
 
 	void clear();
 	void mapInput(const std::string& name, Input input);
 	void unmapInput(const std::string& name); // unmap all Inputs mapped to this name
 
 	inline int getDeviceId() const { return mDeviceId; };
+        
+	inline int getDeviceIndex() const { return mDeviceIndex; }; 
 	inline const std::string& getDeviceName() { return mDeviceName; }
+	inline const std::string& getDeviceParentSysPath() { return mDeviceParentSysPath; }
 	inline const std::string& getDeviceGUIDString() { return mDeviceGUID; }
+	inline int getDeviceNbButtons() const { return mDeviceNbButtons; }; 
+	inline int getDeviceNbHats() const { return mDeviceNbHats; }; 
+	inline int getDeviceNbAxes() const { return mDeviceNbAxes; }; 
+	inline int getBatteryLevel() const { return mBatteryLevel; };
+  	inline int isWheel()         const { return mIsWheel;      };
+	inline const std::string& getDevicePath() { return mDevicePath; };
+
+	std::string getSortDevicePath();
 
 	//Returns true if Input is mapped to this name, false otherwise.
-	bool isMappedTo(const std::string& name, Input input);
+	bool isMappedTo(const std::string& name, Input input, bool reversedAxis = false); 
 	bool isMappedLike(const std::string& name, Input input);
 
 	//Returns a list of names this input is mapped to.
@@ -128,14 +144,33 @@ public:
 
 	bool isConfigured();
 
+	static std::string buttonLabel(const std::string& button);
+	static std::string buttonDisplayName(const std::string& button);	
+	static std::string buttonImage(const std::string& button);
+
+	void updateBatteryLevel(int level) { mBatteryLevel = level; }; 
+
 private:
 	std::map<std::string, Input> mNameMap;
 	const int mDeviceId;
+	const int mDeviceIndex; 
 	const std::string mDeviceName;
+	std::string mDeviceParentSysPath;
 	const std::string mDeviceGUID;
+	const int mDeviceNbButtons; // number of buttons of the device 
+	const int mDeviceNbHats;    // number of hats    of the device 
+	const int mDeviceNbAxes;    // number of axes    of the device 
+	std::string mDevicePath;
+
+	int mBatteryLevel;
+	bool mIsWheel;
 
 public:
 	static void AssignActionButtons();
+#ifdef HAVE_UDEV
+	static bool isWheel(const std::string path);
+#endif
+
 };
 
 #endif // ES_CORE_INPUT_CONFIG_H

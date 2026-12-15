@@ -1,23 +1,27 @@
-#include <string>
 #include "AsyncNotificationComponent.h"
 #include "ThemeData.h"
-#include "PowerSaver.h"
 #include "components/ComponentGrid.h"
 #include "components/NinePatchComponent.h"
 #include "components/TextComponent.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
+#include "Window.h"
+#include <SDL_timer.h>
 
 #define PADDING_PX  (Renderer::getScreenWidth()*0.01)
 
 AsyncNotificationComponent::AsyncNotificationComponent(Window* window, bool actionLine)
 	: GuiComponent(window)
 {
+	mRunning = true;
+	mFadeTime = 0;
+	mFadeOut = 0;
 	mPercent = -1;
+	mClosing = false;
 
 	auto theme = ThemeData::getMenuTheme();
 
 	// Note : Don't localize this text -> It is only used to guess width calculation for the component.
-	float width = theme->TextSmall.font->sizeText("TEXT FOR SIZE CALCULATION").x(); // Renderer::getScreenWidth() * 0.14f;											
+	float width = theme->TextSmall.font->sizeText("TEXT FOR SIZE CALCULATION TEST").x(); // Renderer::getScreenWidth() * 0.14f;											
 
 	mTitle = std::make_shared<TextComponent>(mWindow, "", theme->TextSmall.font, theme->TextSmall.color, ALIGN_LEFT);
 	mGameName = std::make_shared<TextComponent>(mWindow, "", theme->TextSmall.font, theme->Text.color, ALIGN_LEFT);
@@ -29,12 +33,14 @@ AsyncNotificationComponent::AsyncNotificationComponent(Window* window, bool acti
 	Vector2f gridSize(width, mTitle->getSize().y() + mGameName->getSize().y() + (mAction == nullptr ? 0 : mAction->getSize().y()));
 
 	setSize(fullSize);
+	mFullSize = fullSize;
 
 	mFrame = new NinePatchComponent(window);
 	mFrame->setImagePath(theme->Background.path);
 	mFrame->setEdgeColor(theme->Background.color);
 	mFrame->setCenterColor(theme->Background.centerColor);
 	mFrame->setCornerSize(theme->Background.cornerSize);
+	mFrame->setPostProcessShader(theme->Background.menuShader, false);
 	mFrame->fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
 	addChild(mFrame);
 
@@ -58,16 +64,18 @@ AsyncNotificationComponent::AsyncNotificationComponent(Window* window, bool acti
 
 	setPosition(posX, posY, 0);
 	setOpacity(200);
+}
 
-	PowerSaver::pause();
+void AsyncNotificationComponent::close()
+{
+	mClosing = true;	
+	mFadeTime = -1;
 }
 
 AsyncNotificationComponent::~AsyncNotificationComponent()
 {
 	delete mFrame;
-	delete mGrid;
-
-	PowerSaver::resume();
+	delete mGrid;	
 }
 
 void AsyncNotificationComponent::updateText(const std::string text, const std::string action)
@@ -128,13 +136,60 @@ void AsyncNotificationComponent::render(const Transform4x4f& parentTrans)
 		float percent = mPercent / 100.0;
 		if (percent < 0)
 			percent = 0;
-		if (percent > 100)
-			percent = 100;
+		else if (percent > 1)
+			percent = 1;
 
 		auto theme = ThemeData::getMenuTheme();
-		auto color = theme->Text.color & 0xFFFFFF00 | (unsigned char)((theme->Text.color & 0xFF) * (mOpacity / 255.0));
+		auto color = theme->Text.color & 0xFFFFFF00 | (unsigned char)((theme->Text.color & 0xFF) * (getOpacity() / 255.0));
 		Renderer::drawRect(x, y, (w*percent), h, color);
 	}
 
 	mGrid->render(trans);
+}
+
+void AsyncNotificationComponent::update(int deltaTime)
+{
+	GuiComponent::update(deltaTime);
+
+	// compute fade effects
+
+	if (mClosing && mFadeTime == -1)
+	{
+		mFadeOutOpacity = getOpacity();
+		mFadeTime = 0;
+		return;
+	}
+	else if (mFadeTime < 500000)
+		mFadeTime += deltaTime;
+
+	int alpha = 200;
+	int duration = 500;
+
+	if (mClosing)
+	{
+		if (mFadeTime <= duration)
+		{
+			alpha = ((duration - mFadeTime) * 255 / duration);
+			mFadeOut = (float)(255 - alpha) / 255.0;
+			alpha = (alpha * mFadeOutOpacity) / 255;
+		}
+		else
+		{
+			mRunning = false;
+			mFadeOut = 0;
+		}
+	}
+	else
+	{
+		if (mFadeTime <= duration)
+		{
+			int dt = ((duration - mFadeTime) * 255 / duration);
+			mFadeOut = (float)(255 - dt) / 255.0;
+			alpha = (mFadeTime * alpha / duration);
+		}
+		else
+			mFadeOut = 0;
+	}
+
+	setOpacity((unsigned char)alpha);
 }

@@ -1,40 +1,27 @@
-#include <string>
-
 #pragma once
 
-#include "Window.h"
-#include "components/TextComponent.h"
+#include <string>
 #include "components/ComponentGrid.h"
-#include "math/Vector2i.h"
-#include "math/Vector2f.h"
-#include "ThemeData.h"
+
+class TextComponent;
+class Window;
 
 class MultiLineMenuEntry : public ComponentGrid
 {
 public:
-	MultiLineMenuEntry(Window* window, const std::string& text, const std::string& substring, bool multiLine = false) :
-		ComponentGrid(window, Vector2i(1, 2))
-	{
-		auto theme = ThemeData::getMenuTheme();
+	MultiLineMenuEntry(Window* window, const std::string& text, const std::string& substring, bool multiLine = false);
 
-		mText = std::make_shared<TextComponent>(mWindow, text.c_str(), theme->Text.font, theme->Text.color);
-		mText->setVerticalAlignment(ALIGN_TOP);
+	void setColor(unsigned int color) override;
+	void onSizeChanged() override;
+	void onFocusGained() override;
+	void onFocusLost() override;
+	
+	std::string getDescription();
+	void setDescription(const std::string& description);
 
-		mSubstring = std::make_shared<TextComponent>(mWindow, substring.c_str(), theme->TextSmall.font, theme->Text.color);
-		mSubstring->setOpacity(192);
-
-		setEntry(mText, Vector2i(0, 0), true, true);
-		setEntry(mSubstring, Vector2i(0, 1), false, true);
-
-		setSize(Vector2f(0, mText->getSize().y() + mSubstring->getSize().y()));
-	}
-
-	virtual void setColor(unsigned int color)
-	{
-		mText->setColor(color);
-		mSubstring->setColor(color);
-	}
-
+protected:
+	bool mMultiLine;
+	bool mSizeChanging;
 	std::shared_ptr<TextComponent> mText;
 	std::shared_ptr<TextComponent> mSubstring;
 };

@@ -1,7 +1,7 @@
 #include "guis/arkos4clone/HardwareInfo.h"
 #include "guis/arkos4clone/ArkOSUtil.h"
 #include "utils/StringUtil.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 
 #include <sstream>
 #include <cstdlib>

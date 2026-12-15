@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_FILE_SORTS_H
 #define ES_APP_FILE_SORTS_H
@@ -29,7 +28,16 @@ namespace FileSorts
 		PUBLISHER_ASCENDING = 16,
 		PUBLISHER_DESCENDING = 17,
 		SYSTEM_ASCENDING = 18,
-		SYSTEM_DESCENDING = 19
+		SYSTEM_DESCENDING = 19,
+		FILECREATION_DATE_ASCENDING = 20,
+		FILECREATION_DATE_DESCENDING = 21,
+		GAMETIME_ASCENDING = 22,
+		GAMETIME_DESCENDING = 23,
+
+		SYSTEM_RELEASEDATE_ASCENDING = 24,
+		SYSTEM_RELEASEDATE_DESCENDING = 25,
+		RELEASEDATE_SYSTEM_ASCENDING = 26,
+		RELEASEDATE_SYSTEM_DESCENDING = 27
 	};
 
 	typedef bool ComparisonFunction(const FileData* a, const FileData* b);
@@ -50,7 +58,7 @@ namespace FileSorts
 	{
 	public:
 		Singleton();
-
+	
 		std::vector<SortType> mSortTypes;
 	};
 
@@ -68,7 +76,12 @@ namespace FileSorts
 	bool compareDeveloper(const FileData* file1, const FileData* file2);
 	bool comparePublisher(const FileData* file1, const FileData* file2);
 	bool compareSystem(const FileData* file1, const FileData* file2);
+	bool compareFileCreationDate(const FileData* file1, const FileData* file2);
+	bool compareGameTime(const FileData* file1, const FileData* file2);	
 
-    std::string stripLeadingArticle(const std::string &string, const std::vector<std::string> &articles);
+	bool compareSystemReleaseYear(const FileData* file1, const FileData* file2);
+	bool compareReleaseYearSystem(const FileData* file1, const FileData* file2);
+
+	std::string stripLeadingArticle(const std::string &string, const std::vector<std::string> &articles);
 };
 #endif // ES_APP_FILE_SORTS_H

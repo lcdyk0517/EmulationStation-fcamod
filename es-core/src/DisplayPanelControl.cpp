@@ -4,7 +4,21 @@
 #include "Log.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
-#include "platform.h"
+#include <cstdio>
+#include <cstdlib>
+static std::string getShOutput(const std::string& mStr)
+{
+    std::string result;
+    FILE* pipe = popen(mStr.c_str(), "r");
+    if (pipe == nullptr) return result;
+    char buffer[256];
+    while (fgets(buffer, sizeof(buffer), pipe) != NULL) result += buffer;
+    pclose(pipe);
+    while (!result.empty() && (result.back() == '\n' || result.back() == '\r')) result.pop_back();
+    return result;
+}
+static bool executeSystemScript(const std::string& command) { return system(command.c_str()) == 0; }
+
 #include <cstring>
 
 
@@ -27,8 +41,8 @@ DisplayPanelControl::DisplayPanelControl()
 {
 	mExistPanelDrmTool = false;
 	init();
-	LOG(LogInfo) << "DisplayPanelControl::DisplayPanelControl() - Initialized, command '" << BRIGHTNESSCTL_PATH << "' exist: " << Utils::String::boolToString(mExistBrightnessctl);
-	LOG(LogInfo) << "DisplayPanelControl::DisplayPanelControl() - Initialized, command '" << PANEL_DRM_TOOL_PATH << "' exist: " << Utils::String::boolToString(mExistPanelDrmTool);
+	LOG(LogInfo) << "DisplayPanelControl::DisplayPanelControl() - Initialized, command '" << BRIGHTNESSCTL_PATH << "' exist: " << (mExistBrightnessctl ? "true" : "false");
+	LOG(LogInfo) << "DisplayPanelControl::DisplayPanelControl() - Initialized, command '" << PANEL_DRM_TOOL_PATH << "' exist: " << (mExistPanelDrmTool ? "true" : "false");
 }
 
 DisplayPanelControl::~DisplayPanelControl()
@@ -97,6 +111,16 @@ int DisplayPanelControl::getMaxBrightness() const
 
 int DisplayPanelControl::getBrightnessLevel()
 {
+	// Fast sysfs path (polled by BrightnessInfoComponent every 40 ms)
+	{
+		auto maxText = Utils::FileSystem::readAllText(BACKLIGHT_BRIGHTNESS_MAX_NAME);
+		auto valText = Utils::FileSystem::readAllText(BACKLIGHT_BRIGHTNESS_NAME);
+		int max = std::atoi(maxText.c_str());
+		int value = std::atoi(valText.c_str());
+		if (max > 0)
+			return (int)((value / (float)max * 100.0f) + 0.5f);
+	}
+
 	if (mExistBrightnessctl)
 		return std::atoi( getShOutput(std::string(BRIGHTNESSCTL_PATH).append(" -m | awk -F',|%' '{print $4}'")).c_str() );
 

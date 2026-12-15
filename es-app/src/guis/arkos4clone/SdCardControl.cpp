@@ -3,7 +3,7 @@
 #include "Settings.h"
 #include "SystemData.h"
 #include "Log.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 
 #include <algorithm>
 #include <cctype>
@@ -367,7 +367,7 @@ namespace SdCardControl
     ApplyResult applyCfg(RomsMode mode)
     {
         const std::string variant = std::string(CFG_BASE) + "." + modeToString(mode);
-        const std::string target = SystemData::getConfigPath(false);
+        const std::string target = SystemData::getConfigPath();
 
         std::string content;
         if (!readFile(variant, content) || content.empty())

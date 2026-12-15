@@ -4,6 +4,8 @@
 
 #include <string>
 
+std::string getShOutput(const std::string& mStr);
+
 namespace ArkOSUtil
 {
     std::string executeCommand(const std::string& cmd);

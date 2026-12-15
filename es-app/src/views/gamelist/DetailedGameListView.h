@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_VIEWS_GAME_LIST_DETAILED_GAME_LIST_VIEW_H
 #define ES_APP_VIEWS_GAME_LIST_DETAILED_GAME_LIST_VIEW_H
@@ -7,64 +6,36 @@
 #include "components/RatingComponent.h"
 #include "components/ScrollableContainer.h"
 #include "views/gamelist/BasicGameListView.h"
-
-class VideoComponent;
+#include "DetailedContainer.h"
 
 class DetailedGameListView : public BasicGameListView
 {
 public:
+	void refreshDetails(const std::string& changedFile = "") override { FileData* file = getCursor(); if (file != nullptr && !file->isPlaceHolder()) mDetails.refreshMedia(file, changedFile); }
+
 	DetailedGameListView(Window* window, FolderData* root);
-	~DetailedGameListView();
 
 	virtual void onThemeChanged(const std::shared_ptr<ThemeData>& theme) override;
 	virtual void onShow() override;
 
-	virtual const char* getName() const override 
-	{ 
+	virtual const char* getName() const override
+	{
 		if (!mCustomThemeName.empty())
 			return mCustomThemeName.c_str();
 
-		return "detailed"; 
+		return "detailed";
 	}
 
 	virtual void launch(FileData* game) override;
+	virtual Vector3f getLaunchTarget(Vector2f* size) override;
+
+protected:
+	virtual void update(int deltaTime) override;
 
 private:
 	void updateInfoPanel();
-	
-	void createVideo();
-	void createMarquee();
-	void createImage();	
-	void createThumbnail();
 
-	void initMDLabels();
-	void initMDValues();
-	std::string getMetadata(FileData* file, std::string name);
-
-	ImageComponent* mImage;
-	ImageComponent* mThumbnail;
-	ImageComponent* mMarquee;
-	VideoComponent* mVideo;
-
-	TextComponent mLblRating, mLblReleaseDate, mLblDeveloper, mLblPublisher, mLblGenre, mLblPlayers, mLblLastPlayed, mLblPlayCount;
-
-	RatingComponent mRating;
-	DateTimeComponent mReleaseDate;
-	TextComponent mDeveloper;
-	TextComponent mPublisher;
-	TextComponent mGenre;
-	TextComponent mPlayers;
-	DateTimeComponent mLastPlayed;
-	TextComponent mPlayCount;
-	TextComponent mName;
-	
-	std::vector<TextComponent*> getMDLabels();
-	std::vector<GuiComponent*> getMDValues();
-
-	ScrollableContainer mDescContainer;
-	TextComponent mDescription;
-
-
+	DetailedContainerHost mDetails;
 };
 
 #endif // ES_APP_VIEWS_GAME_LIST_DETAILED_GAME_LIST_VIEW_H

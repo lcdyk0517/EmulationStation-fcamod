@@ -14,8 +14,8 @@ PugiXML
 SDL 2
 	http://www.libsdl.org/
 
-FreeImage
-	http://www.freeimage.sourceforge.net
+
+stb_image, stb_image_resize2, stb_image_write, tiny_webp
 
 FreeType
 	http://www.freetype.org
@@ -31,12 +31,3 @@ Resources
 
 Open Sans font
 	http://www.google.com/fonts/specimen/Open+Sans
-
-fallback.ttf (reference korean font)
-	font name SeoulNamsanCM (서울 남산 장체 M)
-	Source 
-	https://www.seoul.go.kr/seoul/font.do
-	License
-	https://www.kogl.or.kr/info/licenseType1.do
-	https://www.kogl.or.kr/info/license.do#01-tab
-

@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_GUIS_GUI_INPUT_CONFIG_H
 #define ES_CORE_GUIS_GUI_INPUT_CONFIG_H
@@ -7,9 +6,18 @@
 #include "components/ComponentGrid.h"
 #include "components/NinePatchComponent.h"
 #include "GuiComponent.h"
+#include "utils/VectorEx.h"
 
 class ComponentList;
 class TextComponent;
+
+struct InputConfigStructure
+{
+	std::string name;
+	bool		skippable;
+	std::string dispName;
+	std::string icon;
+};
 
 class GuiInputConfig : public GuiComponent
 {
@@ -49,10 +57,16 @@ private:
 
 	bool mHoldingInput;
 	Input mHeldInput;
+
+	VectorEx<Input> mAllInputs;
+
 	int mHeldTime;
 	int mHeldInputId;
 
-	BusyComponent mBusyAnim;
+	BusyComponent mBusyAnim;	
+
+	void initInputConfigStructure(InputConfig* target);
+	std::vector<InputConfigStructure> GUI_INPUT_CONFIG_LIST;
 };
 
 #endif // ES_CORE_GUIS_GUI_INPUT_CONFIG_H

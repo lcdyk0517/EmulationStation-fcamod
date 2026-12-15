@@ -1,4 +1,3 @@
-#include <string>
 #include "views/gamelist/BasicGameListView.h"
 
 #include "utils/FileSystemUtil.h"
@@ -7,36 +6,35 @@
 #include "CollectionSystemManager.h"
 #include "Settings.h"
 #include "SystemData.h"
+#include "SystemConf.h"
+#include "FileData.h"
+#include "LocaleES.h"
+#include "GameNameFormatter.h"
+#include "TextToSpeech.h"
 
 BasicGameListView::BasicGameListView(Window* window, FolderData* root)
 	: ISimpleGameListView(window, root), mList(window)
 {
-	mLoaded = false;
+	mList.longMouseClick += this;
 
 	mList.setSize(mSize.x(), mSize.y() * 0.8f);
 	mList.setPosition(0, mSize.y() * 0.2f);
 	mList.setDefaultZIndex(20);
-	addChild(&mList);		
 
-	populateList(mRoot->getChildrenListToDisplay());
-}
+	mList.setCursorChangedCallback([&](const CursorState& /*state*/) 
+		{
+		updateThemeExtrasBindings();
+		  FileData* file = (mList.size() == 0 || mList.isScrolling()) ? NULL : mList.getSelected();
+		  if (file != nullptr)
+		    file->setSelectedGame();
+		  
+			if (mRoot->getSystem()->isCollection())
+				updateHelpPrompts();
+		});
 
-void BasicGameListView::onShow()
-{
-	/*
-	if (!mLoaded)
-	{
-		populateList(mRoot->getChildrenListToDisplay());
-		mLoaded = true;
-	}
-	*/
-	ISimpleGameListView::onShow();
-}
+	addChild(&mList);
 
-void BasicGameListView::setThemeName(std::string name)
-{
-	ISimpleGameListView::setThemeName(name);
-	// mGrid.setThemeName(getName());
+	populateList(root->getChildrenListToDisplay());
 }
 
 void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
@@ -50,7 +48,7 @@ void BasicGameListView::onThemeChanged(const std::shared_ptr<ThemeData>& theme)
 
 void BasicGameListView::onFileChanged(FileData* file, FileChangeType change)
 {
-	if (change == FILE_METADATA_CHANGED)
+	if(change == FILE_METADATA_CHANGED)
 	{
 		// might switch to a detailed view
 		ViewController::get()->reloadGameListView(this);
@@ -62,66 +60,34 @@ void BasicGameListView::onFileChanged(FileData* file, FileChangeType change)
 
 void BasicGameListView::populateList(const std::vector<FileData*>& files)
 {
+	updateHeaderLogoAndText();
+
 	mList.clear();
-
-	std::string systemName = mRoot->getSystem()->getFullName();
-	mHeaderText.setText(systemName);
-
-	std::string systemShortName = mRoot->getSystem()->getName();
-
-	bool favoritesFirst = Settings::getInstance()->getBool("FavoritesFirst");
-	bool showFavoriteIcon = (systemName != "favorites" && systemShortName != "recent");
-	if (!showFavoriteIcon)
-		favoritesFirst = false;	
 
 	if (files.size() > 0)
 	{
-		if (mCursorStack.size())
-		{
-			FileData* placeholder = new FileData(PLACEHOLDER, "..", this->mRoot->getSystem());
-			mList.add(". .", placeholder, (placeholder->getType() == PLACEHOLDER));
-		}
+		bool showParentFolder = mRoot->getSystem()->getShowParentFolder();
+		if (showParentFolder && mCursorStack.size())
+			mList.add(". .", createParentFolderData(), true);
 
-		if (favoritesFirst)
-		{
-			for (auto file : files)
-			{
-				if (!file->getFavorite())
-					continue;
+		GameNameFormatter formatter(mRoot->getSystem());
 
-				if (showFavoriteIcon)
-					mList.add(_U("\uF005 ") + file->getName(), file, file->getType() == FOLDER);
-				else if (file->getType() == FOLDER)
-					mList.add(_U("\uF07B ") + file->getName(), file, true);
-				else
-					mList.add(file->getName(), file, false);
-			}
-		}
+		for (auto file : files)		
+			mList.add(formatter.getDisplayName(file), file, file->getType() == FOLDER);
 
-		for (auto file : files)
-		{
-			if (file->getFavorite())
-			{
-				if (favoritesFirst)
-					continue;
-
-				if (showFavoriteIcon)
-				{
-					mList.add(_U("\uF005 ") + file->getName(), file, file->getType() == FOLDER);
-					continue;
-				}
-			}
-
-			if (file->getType() == FOLDER)
-				mList.add(_U("\uF07B ") + file->getName(), file, true);
-			else
-				mList.add(file->getName(), file, false);
-		}
+		// if we have the ".." PLACEHOLDER, then select the first game instead of the placeholder
+		if (showParentFolder && mCursorStack.size() && mList.size() > 1 && mList.getCursorIndex() == 0)
+			mList.setCursorIndex(1);
 	}
 	else
 	{
 		addPlaceholder();
 	}
+
+	updateFolderPath();
+
+	if (mShowing)
+		onShow();
 }
 
 FileData* BasicGameListView::getCursor()
@@ -132,47 +98,59 @@ FileData* BasicGameListView::getCursor()
 	return mList.getSelected();
 }
 
+std::shared_ptr<std::vector<FileData*>> recurseFind(FileData* toFind, FolderData* folder, std::stack<FileData*>& stack)
+{
+	auto items = folder->getChildrenListToDisplay();
+
+	for (auto item : items)
+		if (toFind == item)
+			return std::make_shared<std::vector<FileData*>>(items);
+
+	for (auto item : items)
+	{
+		if (item->getType() == FOLDER)
+		{
+			stack.push(item);
+
+			auto ret = recurseFind(toFind, (FolderData*)item, stack);
+			if (ret != nullptr)
+				return ret;
+
+			stack.pop();
+		}
+	}
+
+	if (stack.empty())
+		return std::make_shared<std::vector<FileData*>>(items);
+
+	return nullptr;
+}
+
+void BasicGameListView::resetLastCursor()
+{
+	mList.resetLastCursor();
+}
+
 void BasicGameListView::setCursor(FileData* cursor)
 {
-	if(!mList.setCursor(cursor) && (!cursor->isPlaceHolder()))
+	if (cursor && !mList.setCursor(cursor) && !cursor->isPlaceHolder())
 	{
-		auto children = mRoot->getChildrenListToDisplay();
-
-		auto gameIter = std::find(children.cbegin(), children.cend(), cursor);
-		if (gameIter == children.cend())
+		std::stack<FileData*> stack;
+		auto childrenToDisplay = mRoot->findChildrenListToDisplayAtCursor(cursor, stack);
+		if (childrenToDisplay != nullptr)
 		{
-			children = cursor->getParent()->getChildrenListToDisplay();
-
-			// update our cursor stack in case our cursor just got set to some folder we weren't in before
-			if (mCursorStack.empty() || mCursorStack.top() != cursor->getParent())
-			{
-				std::stack<FileData*> tmp;
-				FileData* ptr = cursor->getParent();
-				while (ptr && ptr != mRoot)
-				{
-					tmp.push(ptr);
-					ptr = ptr->getParent();
-				}
-
-				// flip the stack and put it in mCursorStack
-				mCursorStack = std::stack<FileData*>();
-				while (!tmp.empty())
-				{
-					mCursorStack.push(tmp.top());
-					tmp.pop();
-				}
-			}
+			mCursorStack = stack;
+			populateList(*childrenToDisplay.get());
+			mList.setCursor(cursor);
+			TextToSpeech::getInstance()->say(cursor->getName());
 		}
-	
-		populateList(children);
-		mList.setCursor(cursor);
 	}
 }
 
 void BasicGameListView::addPlaceholder()
 {
 	// empty list - add a placeholder
-	FileData* placeholder = new FileData(PLACEHOLDER, "<" + _("No Entries Found") + ">", mRoot->getSystem());	
+	FileData* placeholder = createNoEntriesPlaceholder();
 	mList.add(placeholder->getName(), placeholder, true);
 }
 
@@ -191,65 +169,59 @@ void BasicGameListView::launch(FileData* game)
 	ViewController::get()->launch(game);
 }
 
-void BasicGameListView::remove(FileData *game, bool deleteFile)
+void BasicGameListView::remove(FileData *game)
 {
-	if (deleteFile)
-		Utils::FileSystem::removeFile(game->getPath());  // actually delete the file on the filesystem
-
-	FolderData* parent = game->getParent();
-	if (getCursor() == game)                     // Select next element in list, or prev if none
-	{
-		std::vector<FileData*> siblings = parent->getChildrenListToDisplay();
-		auto gameIter = std::find(siblings.cbegin(), siblings.cend(), game);
-		unsigned int gamePos = (int)std::distance(siblings.cbegin(), gameIter);
-		if (gameIter != siblings.cend())
-		{
-			if ((gamePos + 1) < siblings.size())
-			{
-				setCursor(siblings.at(gamePos + 1));
-			} else if (gamePos > 1) {
-				setCursor(siblings.at(gamePos - 1));
-			}
-		}
-	}
 	mList.remove(game);
-	if(mList.size() == 0)
-	{
-		addPlaceholder();
-	}
+
+	mRoot->removeFromVirtualFolders(game);
 	delete game;                                 // remove before repopulating (removes from parent)
-	onFileChanged(parent, FILE_REMOVED);           // update the view, with game removed
+
+	if (mList.size() == 0)
+		addPlaceholder();
+
+	ViewController::get()->reloadGameListView(this);
 }
 
-std::vector<HelpPrompt> BasicGameListView::getHelpPrompts()
+void BasicGameListView::setCursorIndex(int cursor)
 {
-	std::vector<HelpPrompt> prompts;
+	mList.setCursorIndex(cursor);
+}
 
-	if(Settings::getInstance()->getBool("QuickSystemSelect"))
-		prompts.push_back(HelpPrompt("left/right", _("SYSTEM")));
-
-	prompts.push_back(HelpPrompt("up/down", _("CHOOSE")));
-	prompts.push_back(HelpPrompt(BUTTON_OK, _("LAUNCH")));
-	prompts.push_back(HelpPrompt(BUTTON_BACK, _("BACK")));
-
-	if(!UIModeController::getInstance()->isUIModeKid())
-		prompts.push_back(HelpPrompt("select", _("OPTIONS")));
-	
-	if(mRoot->getSystem()->isGameSystem())
-		prompts.push_back(HelpPrompt("x", _("RANDOM")));
-
-	if(mRoot->getSystem()->isGameSystem() && !UIModeController::getInstance()->isUIModeKid())
-	{
-		std::string prompt = CollectionSystemManager::get()->getEditingCollection();
-		if (prompt == "Favorites")
-			prompt = _("FAVORITE");
-
-		prompts.push_back(HelpPrompt("y", prompt));
-	}
-	return prompts;
+int BasicGameListView::getCursorIndex()
+{
+	return mList.getCursorIndex();
 }
 
 std::vector<FileData*> BasicGameListView::getFileDataEntries()
 {
-	return mList.getObjects();
+	return mList.getObjects();	
+}
+
+
+void BasicGameListView::onLongMouseClick(GuiComponent* component)
+{
+	if (component != &mList)
+		return;
+
+	if (Settings::getInstance()->getBool("GameOptionsAtNorth"))
+		showSelectedGameSaveSnapshots();
+	else
+		showSelectedGameOptions();
+}
+
+bool BasicGameListView::onMouseWheel(int delta)
+{
+	return mList.onMouseWheel(delta);
+}
+
+void BasicGameListView::onShow()
+{
+	ISimpleGameListView::onShow();
+
+	if (typeid(*this) == typeid(BasicGameListView))
+	{
+		FileData* selectedGame = getCursor();
+		if (selectedGame != nullptr)
+			selectedGame->setSelectedGame();
+	}
 }

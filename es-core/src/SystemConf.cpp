@@ -4,31 +4,26 @@
 #include "Log.h"
 #include "utils/StringUtil.h"
 #include "utils/FileSystemUtil.h"
+#include "Settings.h"
+#include "Paths.h"
 
+#include <set>
 #include <regex>
 #include <string>
 #include <iostream>
 #include <SDL_timer.h>
 
+static std::string mapSettingsName(const std::string& name)
+{
+	if (name == "system.language")
+		return "Language";
 
-#if WIN32 & !_DEBUG
-	// NOBATOCERACONF routes all SystemConf to es_settings for Windows Release version
-
-	#include "Settings.h"
-	#define NOBATOCERACONF
-
-	std::string mapSettingsName(const std::string name)
-	{
-		if (name == "system.language")
-			return "Language";
-
-		return name;
-	}
-#endif
+	return name;
+}
 
 SystemConf *SystemConf::sInstance = NULL;
 
-static std::vector<std::string> dontRemoveAutoValue
+static std::set<std::string> dontRemoveValue
 {
 	{ "audio.device" }
 };
@@ -39,7 +34,7 @@ static std::map<std::string, std::string> defaults =
 	{ "kodi.atstartup", "0" },
 	{ "audio.bgmusic", "1" },
 	{ "wifi.enabled", "0" },
-	{ "system.hostname", "BATOCERA" },
+	{ "system.hostname", "BATOCERA" }, // batocera
 	{ "global.retroachievements", "0" },
 	{ "global.retroachievements.hardcore", "0" },
 	{ "global.retroachievements.leaderboards", "0" },
@@ -47,20 +42,18 @@ static std::map<std::string, std::string> defaults =
 	{ "global.retroachievements.screenshot", "0" },
 	{ "global.retroachievements.username", "" },
 	{ "global.retroachievements.password", "" },
+	{ "global.netplay_public_announce", "1" },
 	{ "global.ai_service_enabled", "0" },
 };
 
-std::string systemConfFile = "/home/ark/.emulationstation.conf";
-std::string systemConfFileTmp = "/home/ark/.emulationstation.conf.tmp";
-
 SystemConf::SystemConf() 
 {
-#if WIN32
-	systemConfFile = Utils::FileSystem::getEsConfigPath() + "/batocera.conf";
-	systemConfFileTmp = Utils::FileSystem::getEsConfigPath() + "/batocera.conf.tmp";
-#endif
-
-    loadSystemConf();
+	mSystemConfFile = Paths::getSystemConfFilePath();
+	if (mSystemConfFile.empty())
+		return;
+	
+	mSystemConfFileTmp = mSystemConfFile + ".tmp";
+	loadSystemConf();	
 }
 
 SystemConf *SystemConf::getInstance() 
@@ -71,52 +64,55 @@ SystemConf *SystemConf::getInstance()
     return sInstance;
 }
 
-bool SystemConf::loadSystemConf() 
+bool SystemConf::loadSystemConf()
 {
-#ifdef NOBATOCERACONF
-	return true;
-#endif
+	if (mSystemConfFile.empty())
+		return true;
 
-	mWasChanged = false;
+	changedConf.clear();
 
-    std::string line;
-    std::ifstream systemConf(systemConfFile);
-    if (systemConf && systemConf.is_open()) {
-        while (std::getline(systemConf, line)) {
+	std::string line;
+	std::ifstream systemConf(mSystemConfFile);
+	if (systemConf && systemConf.is_open()) 
+	{
+		while (std::getline(systemConf, line)) 
+		{
 
 			int idx = line.find("=");
 			if (idx == std::string::npos || line.find("#") == 0 || line.find(";") == 0)
 				continue;
-			
-			std::string key = line.substr(0, idx);
-			std::string value = line.substr(idx+1);
-			if (!key.empty() && !value.empty())
-				confMap[key] = line.substr(idx + 1);
 
-        }
-        systemConf.close();
-    } else {
-        LOG(LogError) << "Unable to open " << systemConfFile;
-        return false;
-    }
-    return true;
+			std::string key = line.substr(0, idx);
+			std::string value = line.substr(idx + 1);
+			if (!key.empty() && !value.empty())
+				confMap[key] = value;
+
+		}
+		systemConf.close();
+	}
+	else
+	{
+		LOG(LogError) << "Unable to open " << mSystemConfFile;
+		return false;
+	}
+
+	return true;
 }
 
 bool SystemConf::saveSystemConf()
 {
-#ifdef NOBATOCERACONF
-	return Settings::getInstance()->saveFile();	
-#endif
+	if (mSystemConfFile.empty())
+		return Settings::getInstance()->saveFile();	
 
-	if (!mWasChanged)
+	if (changedConf.empty())
 		return false;
 
-	std::ifstream filein(systemConfFile); //File to read from
+	std::ifstream filein(mSystemConfFile); //File to read from
 
 #ifndef WIN32
 	if (!filein)
 	{
-		LOG(LogError) << "Unable to open for saving :  " << systemConfFile << "\n";
+		LOG(LogError) << "Unable to open for saving :  " << mSystemConfFile << "\n";
 		return false;
 	}
 #endif
@@ -133,14 +129,14 @@ bool SystemConf::saveSystemConf()
 		filein.close();
 	}
 
-	static std::string removeID = "$^ï¿½(p$^mpv$ï¿½rpver$^vper$vper$^vper$vper$vper$^vperv^pervncvizn";
+	static std::string removeID = "$^é(p$^mpv$êrpver$^vper$vper$^vper$vper$vper$^vperv^pervncvizn";
 
 	int lastTime = SDL_GetTicks();
 
 	/* Save new value if exists */
-	for (auto& it : confMap)
+	for (auto& it : changedConf)
 	{
-		std::string key = it.first + "=";		
+		std::string key = it + "=";
 		char key0 = key[0];
 
 		bool lineFound = false;
@@ -160,8 +156,8 @@ bool SystemConf::saveSystemConf()
 
 			if (idx == 0 || (idx == 1 && (fc == ';' || fc == '#')))
 			{
-				std::string val = it.second;
-				if ((!val.empty() && val != "auto") || std::find(dontRemoveAutoValue.cbegin(), dontRemoveAutoValue.cend(), it.first) != dontRemoveAutoValue.cend())
+				std::string val = confMap[it];
+				if ((!val.empty() && val != "auto") || dontRemoveValue.find(it) != dontRemoveValue.cend())
 				{
 					auto defaultValue = defaults.find(key);
 					if (defaultValue != defaults.cend() && defaultValue->second == val)
@@ -178,7 +174,7 @@ bool SystemConf::saveSystemConf()
 
 		if (!lineFound)
 		{
-			std::string val = it.second;
+			std::string val = confMap[it];
 			if (!val.empty() && val != "auto")
 				fileLines.push_back(key + val);
 		}
@@ -188,10 +184,10 @@ bool SystemConf::saveSystemConf()
 
 	LOG(LogDebug) << "saveSystemConf :  " << lastTime;
 
-	std::ofstream fileout(systemConfFileTmp); //Temporary file
+	std::ofstream fileout(mSystemConfFileTmp); //Temporary file
 	if (!fileout)
 	{
-		LOG(LogError) << "Unable to open for saving :  " << systemConfFileTmp << "\n";
+		LOG(LogError) << "Unable to open for saving :  " << mSystemConfFileTmp << "\n";
 		return false;
 	}
 	for (int i = 0; i < fileLines.size(); i++) 
@@ -201,40 +197,51 @@ bool SystemConf::saveSystemConf()
 	}
 
 	fileout.close();
-
-	/* Copy back the tmp to batocera.conf */
-	std::ifstream  src(systemConfFileTmp, std::ios::binary);
-	std::ofstream  dst(systemConfFile, std::ios::binary);
+	
+	std::ifstream  src(mSystemConfFileTmp, std::ios::binary);
+	std::ofstream  dst(mSystemConfFile, std::ios::binary);
 	dst << src.rdbuf();
 
-	remove(systemConfFileTmp.c_str());
-	mWasChanged = false;
+	remove(mSystemConfFileTmp.c_str());
+	changedConf.clear();
 
 	return true;
 }
 
 std::string SystemConf::get(const std::string &name) 
 {
-#ifdef NOBATOCERACONF
-	return Settings::getInstance()->getString(mapSettingsName(name));
-#endif
+	if (mSystemConfFile.empty())
+		return Settings::getInstance()->getString(mapSettingsName(name));
 	
-    if (confMap.count(name))
-        return confMap[name];
-    
+	auto it = confMap.find(name);
+	if (it != confMap.cend())
+		return it->second;
+
+	auto dit = defaults.find(name);
+	if (dit != defaults.cend())
+		return dit->second;
+
     return "";
+}
+
+std::vector<std::string> SystemConf::getKeysStartingWith(const std::string &prefix)
+{
+	std::vector<std::string> keys;
+	for (auto it = confMap.lower_bound(prefix); it != confMap.cend() && Utils::String::startsWith(it->first, prefix); ++it)
+		keys.push_back(it->first);
+
+	return keys;
 }
 
 bool SystemConf::set(const std::string &name, const std::string &value) 
 {
-#ifdef NOBATOCERACONF
-	return Settings::getInstance()->setString(mapSettingsName(name), value == "auto" ? "" : value);
-#endif
+	if (mSystemConfFile.empty())
+		return Settings::getInstance()->setString(mapSettingsName(name), value == "auto" ? "" : value);
 
 	if (confMap.count(name) == 0 || confMap[name] != value)
 	{
 		confMap[name] = value;
-		mWasChanged = true;
+		changedConf.insert(name);
 		return true;
 	}
 
@@ -243,9 +250,8 @@ bool SystemConf::set(const std::string &name, const std::string &value)
 
 bool SystemConf::getBool(const std::string &name, bool defaultValue)
 {
-#ifdef NOBATOCERACONF
-	return Settings::getInstance()->getBool(mapSettingsName(name));
-#endif
+	if (mSystemConfFile.empty())
+		return Settings::getInstance()->getBool(mapSettingsName(name));
 
 	if (defaultValue)
 		return get(name) != "0";
@@ -255,9 +261,19 @@ bool SystemConf::getBool(const std::string &name, bool defaultValue)
 
 bool SystemConf::setBool(const std::string &name, bool value)
 {
-#ifdef NOBATOCERACONF	
-	return Settings::getInstance()->setBool(mapSettingsName(name), value);
-#endif
+	if (mSystemConfFile.empty())
+		return Settings::getInstance()->setBool(mapSettingsName(name), value);
 
 	return set(name, value  ? "1" : "0");
+}
+
+bool SystemConf::getIncrementalSaveStates()
+{
+	auto valGSS = SystemConf::getInstance()->get("global.incrementalsavestates");
+	return valGSS != "0" && valGSS != "2";
+}
+
+bool SystemConf::getIncrementalSaveStatesUseCurrentSlot()
+{
+	return SystemConf::getInstance()->get("global.incrementalsavestates") == "2";
 }

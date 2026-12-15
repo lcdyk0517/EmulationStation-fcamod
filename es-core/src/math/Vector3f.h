@@ -1,19 +1,22 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_MATH_VECTOR3F_H
 #define ES_CORE_MATH_VECTOR3F_H
 
 #include "math/Misc.h"
 #include <assert.h>
+#include <math.h>
 
 class Vector2f;
 class Vector4f;
 
 class Vector3f
 {
-public:
+public:	   
+	Vector3f()
+	{ 
+		mX = 0; mY = 0; mZ = 0;
+	}
 
-	         Vector3f()                                                                                                                        { }
 	         Vector3f(const float _f)                                 : mX(_f),            mY(_f),                      mZ(_f)                 { }
 	         Vector3f(const float _x, const float _y, const float _z) : mX(_x),            mY(_y),                      mZ(_z)                 { }
 	explicit Vector3f(const Vector2f& _v)                             : mX(((Vector3f&)_v).mX), mY(((Vector3f&)_v).mY), mZ(0)                  { }
@@ -65,6 +68,30 @@ public:
 	static const Vector3f UnitX() { return { 1, 0, 0 }; }
 	static const Vector3f UnitY() { return { 0, 1, 0 }; }
 	static const Vector3f UnitZ() { return { 0, 0, 1 }; }
+
+	static float distanceSquared(const Vector3f& value1, const Vector3f& value2)
+	{
+		return (((value1.mX - value2.mX) * (value1.mX - value2.mX)) + ((value1.mY - value2.mY) * (value1.mY - value2.mY))) + ((value1.mZ - value2.mZ) * (value1.mZ - value2.mZ));
+	}
+
+	static float distance(const Vector3f& value1, const Vector3f& value2)
+	{
+		float num = distanceSquared(value1, value2);
+		return sqrt(num);
+	}
+
+	float length()
+	{
+		return sqrt(((mX * mX) + (mY * mY)) + (mZ * mZ));
+	}
+
+
+
+
+
+
+
+
 
 private:
 

@@ -1,14 +1,12 @@
-#include <string>
 #include "guis/GuiTextEditPopupKeyboard.h"
 #include "components/MenuComponent.h"
 #include "utils/StringUtil.h"
 #include "Log.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 #include "SystemConf.h"
-#include "Settings.h"
 
-#define OSK_WIDTH (Renderer::isSmallScreen() ? Renderer::getScreenWidth() : Renderer::getScreenWidth() * 0.78f)
-#define OSK_HEIGHT (Renderer::isSmallScreen() ? Renderer::getScreenHeight() : Renderer::getScreenHeight() * 0.60f)
+#define OSK_WIDTH (Renderer::ScreenSettings::fullScreenMenus() ? Renderer::getScreenWidth() : Renderer::getScreenWidth() * 0.78f)
+#define OSK_HEIGHT (Renderer::ScreenSettings::fullScreenMenus() ? Renderer::getScreenHeight() : Renderer::getScreenHeight() * 0.60f)
 
 #define OSK_PADDINGX (Renderer::getScreenWidth() * 0.02f)
 #define OSK_PADDINGY (Renderer::getScreenWidth() * 0.01f)
@@ -49,7 +47,7 @@ std::vector<std::vector<const char*>> kbFr {
 	{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "_", "DEL" },
 	{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "_", "DEL" },
 	{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "@", "_", "DEL" },
-	
+
 	{ "a", "z", "e", "r", "t", "y", "u", "i", "o", "p", "^", "$", "OK" },
 	{ "A", "Z", "E", "R", "T", "Y", "U", "I", "O", "P", "¨", "*", "OK" },
 	{ "à", "ä", "ë", "ì", "ï", "ò", "ö", "ü", "\\", "|", "§", "°", "OK" },
@@ -62,8 +60,8 @@ std::vector<std::vector<const char*>> kbFr {
 
 	{ "<", "w", "x", "c", "v", "b", "n", ",", ";", ":", "=", "ALT", "-colspan-" },
 	{ ">", "W", "X", "C", "V", "B", "N", "?", ".", "/", "+", "ALT", "-colspan-" },
-	{ "€", "", "", "", "", "", "", "", "", "", "", "ALT", "-colspan-" },
-	{ "€", "", "", "", "", "", "", "", "", "", "", "ALT", "-colspan-" },
+	{ "€", "[", "]", "{", "}", "", "", "", "", "", "", "ALT", "-colspan-" },
+	{ "€", "[", "]", "{", "}", "", "", "", "", "", "", "ALT", "-colspan-" },
 
 	{ "SHIFT", "-colspan-", "SPACE", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "RESET", "-colspan-", "CANCEL", "-colspan-" },
 	{ "SHIFT", "-colspan-", "SPACE", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "-colspan-", "RESET", "-colspan-", "CANCEL", "-colspan-" },
@@ -111,6 +109,7 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 	mBackground.setEdgeColor(theme->Background.color);
 	mBackground.setCenterColor(theme->Background.centerColor);
 	mBackground.setCornerSize(theme->Background.cornerSize);
+	mBackground.setPostProcessShader(theme->Background.menuShader);
 
 	addChild(&mBackground);
 	addChild(&mGrid);
@@ -135,11 +134,18 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 
 	// Keyboard
 	// Case for if multiline is enabled, then don't create the keyboard.
-	if (!mMultiLine) 
+	// if (!mMultiLine) 
 	{
 		std::vector<std::vector<const char*>>* layout = &kbUs;
 
-		std::string language = Settings::getInstance()->getString("Language");
+		std::string language = SystemConf::getInstance()->get("system.language");
+		if (!language.empty())
+		{
+			auto shortNameDivider = language.find("_");
+			if (shortNameDivider != std::string::npos)
+				language = Utils::String::toLower(language.substr(0, shortNameDivider));
+		}
+
 		if (language == "fr")
 			layout = &kbFr;
 		else if (language == "ko")
@@ -162,17 +168,32 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 
 				if (lower == "DEL")
 				{
-					lower = _U("\u232B");
-					upper = _U("\u232B");
-					lowerAlted = _U("\u232B");
-					upperAlted = _U("\u232B");
+					lower = _U("\uF177");
+					upper = _U("\uF177");
+					lowerAlted = _U("\uF177");
+					upperAlted = _U("\uF177");
 				}
 				else if (lower == "OK")
 				{
-					lower = _U("\u23CE");
-					upper = _U("\u23CE");
-					lowerAlted = _U("\u23CE");
-					upperAlted = _U("\u23CE");
+					lower = _U("\uF058");
+
+					if (mMultiLine)
+					{
+						upper = _U("\uF149");
+						lowerAlted = _U("\uF149");
+						upperAlted = _U("\uF149");
+					}
+					else
+					{
+						upper = _U("\uF058");
+						lowerAlted = _U("\uF058");
+						upperAlted = _U("\uF058");
+					}
+				}
+				else if (lower == "SPACE")
+				{
+					lower = " ";
+					upper = " ";
 				}
 				else if (lower != "SHIFT" && lower.length() > 1)
 				{
@@ -185,12 +206,12 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 				if (lower == "SHIFT")
 				{
 					// Special case for shift key
-					mShiftButton = std::make_shared<ButtonComponent>(mWindow, _U("\u21E7"), _("SHIFTS FOR UPPER,LOWER, AND SPECIAL"), [this] { shiftKeys(); }, false);					
+					mShiftButton = std::make_shared<ButtonComponent>(mWindow, _U("\uF176"), _("SHIFTS FOR UPPER, LOWER, AND SPECIAL"), [this] { shiftKeys(); }, false);					
 					button = mShiftButton;
 				}
 				else if (lower == "ALT")
 				{
-					mAltButton = std::make_shared<ButtonComponent>(mWindow, _U("\u2387"), _("ALT GR"), [this] { altKeys(); }, false);
+					mAltButton = std::make_shared<ButtonComponent>(mWindow, _U("\uF141"), _("ALT GR"), [this] { altKeys(); }, false);
 					button = mAltButton;
 				}
 				else
@@ -232,7 +253,7 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 	// Determine size from text size
 	float textHeight = mText->getFont()->getHeight();
 	if (multiLine)
-		textHeight *= 6;
+		textHeight *= 4;
 
 	mText->setSize(0, textHeight);
 
@@ -245,7 +266,7 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 		}
 		else if (config->isMappedLike("up", input)) 
 		{
-			mGrid.moveCursor(Vector2i(0, kbUs.size() / 2));
+			mGrid.setCursorTo(mKeyboardGrid);
 			return true;
 		}
 		else if (config->isMappedLike("left", input))
@@ -274,10 +295,10 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 	// If multiline, set all diminsions back to default, else draw size for keyboard.
 	if (mMultiLine) 
 	{
-		if (Renderer::isSmallScreen())
+		if (Renderer::ScreenSettings::fullScreenMenus())
 			setSize(OSK_WIDTH, Renderer::getScreenHeight());
 		else
-			setSize(OSK_WIDTH, mTitle->getFont()->getHeight() + textHeight + mKeyboardGrid->getSize().y() + 40);
+			setSize(OSK_WIDTH, OSK_HEIGHT - mText->getFont()->getHeight() + textHeight);
 
 		setPosition((Renderer::getScreenWidth() - mSize.x()) / 2, (Renderer::getScreenHeight() - mSize.y()) / 2);
 	}
@@ -290,16 +311,18 @@ GuiTextEditPopupKeyboard::GuiTextEditPopupKeyboard(Window* window, const std::st
 	}
 }
 
-
 void GuiTextEditPopupKeyboard::onSizeChanged()
 {
+	GuiComponent::onSizeChanged();
+
 	mBackground.fitTo(mSize, Vector3f::Zero(), Vector2f(-32, -32));
 
-	mText->setSize(mSize.x() - OSK_PADDINGX - OSK_PADDINGX, mText->getSize().y());
+	mText->setSize(mSize.x() - (2 * OSK_PADDINGX), mText->getSize().y());
 
 	// update grid
-	mGrid.setRowHeightPerc(0, mTitle->getFont()->getHeight() / mSize.y());
-	mGrid.setRowHeightPerc(2, mKeyboardGrid->getSize().y() / mSize.y());
+	mGrid.setRowHeight(0, mTitle->getFont()->getHeight() + OSK_PADDINGY);
+	mGrid.setRowHeight(1, mText->getSize().y() + 2 * OSK_PADDINGY);
+	mGrid.setRowHeight(2, mKeyboardGrid->getSize().y());
 	mGrid.setSize(mSize);
 
 	auto pos = mKeyboardGrid->getPosition();
@@ -337,21 +360,6 @@ bool GuiTextEditPopupKeyboard::input(InputConfig* config, Input input)
 		return true;
 	}
 
-#ifdef _ENABLEEMUELEC
-	// For deleting a chara (Left Top Button)
-	if (config->isMappedTo("lefttrigger", input) && input.value) {
-		mText->startEditing();
-		mText->textInput("\b");
-		mText->stopEditing();
-	}
-
-	// For Adding a space (Right Top Button)
-	if (config->isMappedTo("righttrigger", input) && input.value) {
-		mText->startEditing();
-		mText->textInput(" ");
-	}
-#else
-
 	// For deleting a chara (Left Top Button)
 	if (config->isMappedTo("pageup", input) && input.value) {
 		bool editing = mText->isEditing();
@@ -376,21 +384,16 @@ bool GuiTextEditPopupKeyboard::input(InputConfig* config, Input input)
 		if (!editing)
 			mText->stopEditing();
 	}
-#endif 
+
 	// For Shifting (Y)
 	if (config->isMappedTo("y", input) && input.value) 
 		shiftKeys();
 
 	if (config->isMappedTo("x", input) && input.value && mOkCallback != nullptr)
 	{
-		bool editing = mText->isEditing();
-		if (!editing)
-			mText->startEditing();
-
-		mText->setValue("");
-
-		if (!editing)
-			mText->stopEditing();
+		mOkCallback(""); 
+		delete this;
+		return true;
 	}
 
 	return false;
@@ -429,7 +432,8 @@ void GuiTextEditPopupKeyboard::updateKeyboardButtons()
 	}
 }
 
-void GuiTextEditPopupKeyboard::shiftKeys()
+// Shifts the keys when user hits the shift button.
+void GuiTextEditPopupKeyboard::shiftKeys() 
 {
 	toggleKeyState(mShift, mShiftButton);
 }
@@ -460,14 +464,21 @@ std::vector<HelpPrompt> GuiTextEditPopupKeyboard::getHelpPrompts()
 std::shared_ptr<ButtonComponent> GuiTextEditPopupKeyboard::makeButton(const std::string& key, const std::string& shiftedKey, const std::string& altedKey, const std::string& altedShiftedKey)
 {
 	std::shared_ptr<ButtonComponent> button = std::make_shared<ButtonComponent>(mWindow, key, key, [this, key, shiftedKey, altedKey, altedShiftedKey]
-	{
-		if (key == _U("\u23CE") || key.find("OK") != std::string::npos)
-		{
-			mOkCallback(mText->getValue());
-			delete this;
+	{						
+		if (key == _U("\uF058") || key.find("OK") != std::string::npos)
+		{	
+			if (mMultiLine && (mShift || mAlt))
+			{
+				mText->startEditing(); mText->textInput("\r\n"); mText->stopEditing();
+			}
+			else
+			{
+				mOkCallback(mText->getValue());
+				delete this;
+			}
 			return;
 		}
-		else if (key == _U("\u232B") || key == "DEL")
+		else if (key == _U("\uF177") || key == "DEL")
 		{
 			mText->startEditing(); mText->textInput("\b"); mText->stopEditing();
 			return;
@@ -479,10 +490,9 @@ std::shared_ptr<ButtonComponent> GuiTextEditPopupKeyboard::makeButton(const std:
 		}
 		else if (key == _("RESET"))
 		{
-			mText->startEditing();
-			mText->setValue("");
-			mText->stopEditing();
-            return;
+			mOkCallback(""); 
+			delete this;
+			return;
 		}
 		else if (key == _("CANCEL"))
 		{

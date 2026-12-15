@@ -4,33 +4,41 @@
 
 #include <mutex>
 #include <string>
+#include <vector>
+#include "ImageIO.h"
+#include "TextureDataManager.h"
 
-#include "math/Vector2f.h"
-#include "math/Vector2i.h"
-#include "resources/TextureResource.h"
+class TextureResource;
 
-// class TextureResource;
+class IPdfHandler
+{
+public:
+	virtual int getPdfPageCount(const std::string& fileName) = 0;
+	virtual std::vector<std::string> extractPdfImages(const std::string& fileName, int pageIndex = -1, int pageCount = 1, int quality = 0) = 0;
+};
 
 class TextureData
 {
 public:
+	static IPdfHandler* PdfHandler;
+
 	TextureData(bool tile, bool linear);
 	~TextureData();
-
-	static bool OPTIMIZEVRAM;
 
 	// These functions populate mDataRGBA but do not upload the texture to VRAM
 
 	//!!!! Needs to be canonical path. Caller should check for duplicates before calling this
 	void initFromPath(const std::string& path);
 	bool initSVGFromMemory(const unsigned char* fileData, size_t length);
-	bool initImageFromMemory(const unsigned char* fileData, size_t length);
-	bool initFromRGBA(const unsigned char* dataRGBA, size_t width, size_t height);
-	bool initFromRGBAEx(unsigned char* dataRGBA, size_t width, size_t height);
-	bool initFromExternalRGBA(unsigned char* dataRGBA, size_t width, size_t height);
+	bool initImageFromMemory(const unsigned char* fileData, size_t length, int subImageIndex = -1, AnimatedImage* animation = nullptr);
+	bool initAnimatedFrame(AnimatedImage& animation);
+	bool initFromRGBA(unsigned char* dataRGBA, size_t width, size_t height, bool copyData = true);
 
 	// Read the data into memory if necessary
-	bool load(bool updateCache = false);
+	bool load();
+	bool loadFromCbz();
+	bool loadFromPdf(int pageIndex = 1);
+	bool loadFromVideo();
 
 	bool isLoaded();
 
@@ -44,45 +52,74 @@ public:
 	// Release the texture from conventional RAM
 	void releaseRAM();
 
-	void setMaxSize(MaxSizeInfo maxSize);
+	// Get the amount of memory used by this texture.
+#if defined(USE_OPENGLES_30)
+	size_t getMemoryUsage(MemoryUsageType type = MemoryUsageType::Allocated);
+#else
+	size_t getMemoryUsage(MemoryUsageType type = MemoryUsageType::Allocated)
+	{
+		if (type == MemoryUsageType::RAM)
+			return mDataRGBA != nullptr ? mSize.x() * mSize.y() * 4 : 0;
 
-	// Get the amount of VRAM currenty used by this texture
-	size_t getVRAMUsage();
+		if (type == MemoryUsageType::VRAM)
+			return mTextureID != 0 ? mSize.x() * mSize.y() * 4 : 0;
 
-	size_t width();
-	size_t height();
-	float sourceWidth();
-	float sourceHeight();
-	void setSourceSize(float width, float height);
+		if (type == MemoryUsageType::Estimated)
+			return mSize.x() * mSize.y() * 4;
 
-	void setTemporarySize(float width, float height);
+		return mTextureID != 0 || mDataRGBA != nullptr ? mSize.x() * mSize.y() * 4 : 0;
+	}
+#endif
+
+	const 	Vector2i& getSize() const { return mSize; }
+	const 	Vector2f& getPhysicalSize() const { return mPhysicalSize; }
+
+	bool rasterizeAt(float width, float height);
 
 	bool tiled() { return mTile; }
 
-	bool isRequiredTextureSizeOk();
+	unsigned char* getDataRGBA() { return mDataRGBA; }
 
-	std::string		mPath;
-	unsigned int	mTextureID;
+	void setMaxSize(const MaxSizeInfo& maxSize);
+	bool isMaxSizeValid();
 
-	unsigned char* getDataRGBA() {
-		return mDataRGBA;
-	}
+	inline const std::string& getPath() { return mPath; };
+
+	bool updateFromExternalRGBA(unsigned char* dataRGBA, size_t width, size_t height);
+
+	inline bool isRequired() { return mRequired; };
+	void setRequired(bool value) { mRequired = value; };
+
+	inline bool isDynamic() { return mDynamic; };
+	void setDynamic(bool value) { mDynamic = value; };
+
+	inline bool isReloadable() { return mReloadable; };
+	
+	inline bool isScalable() { return mScalable; }
+	void setScalable(bool value) { mScalable = value; };
 
 private:
+	bool			mRequired;
+
 	std::mutex		mMutex;
 	bool			mTile;
 	bool			mLinear;
+	std::string		mPath;
+	unsigned int	mTextureID;
 	unsigned char*	mDataRGBA;
-	size_t			mWidth;
-	size_t			mHeight;
-	float			mSourceWidth;
-	float			mSourceHeight;	
-	bool			mScalable;
 	bool			mReloadable;
+	bool			mDynamic;
+#if defined(USE_OPENGLES_30)
+	bool			mMipmapped;
+#endif
 
-	Vector2i		mPackedSize;
-	Vector2i		mBaseSize;
 	MaxSizeInfo		mMaxSize;
+
+	Vector2i		mSize;
+	Vector2f		mPhysicalSize;
+
+	bool			mScalable;
+	Vector2f		mScalableMinimumSize;
 
 	bool			mIsExternalDataRGBA;
 };

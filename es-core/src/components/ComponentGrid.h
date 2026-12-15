@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_COMPONENT_GRID_H
 #define ES_CORE_COMPONENTS_COMPONENT_GRID_H
@@ -31,10 +30,8 @@ namespace GridFlags
 class ComponentGrid : public GuiComponent
 {
 public:
-	ComponentGrid(Window* window, const Vector2i& gridDimensions/*, unsigned int separatorColor = 0xC6C7C6FF*/);
+	ComponentGrid(Window* window, const Vector2i& gridDimensions);
 	virtual ~ComponentGrid();
-
-	void setSeparatorColor(unsigned int separatorColor) { mSeparatorColor = separatorColor; updateSeparators(); }
 
 	bool removeEntry(const std::shared_ptr<GuiComponent>& comp);
 
@@ -56,10 +53,14 @@ public:
 	void setColWidthPerc(int col, float width, bool update = true); // if update is false, will not call an onSizeChanged() which triggers a (potentially costly) repositioning + resizing of every element
 	void setRowHeightPerc(int row, float height, bool update = true); // if update is false, will not call an onSizeChanged() which triggers a (potentially costly) repositioning + resizing of every element
 
+	void setColWidth(int col, float width, bool update = true); // if update is false, will not call an onSizeChanged() which triggers a (potentially costly) repositioning + resizing of every element
+	void setRowHeight(int row, float height, bool update = true); // if update is false, will not call an onSizeChanged() which triggers a (potentially costly) repositioning + resizing of every element
+
 	Vector2i getCursor();
 	bool moveCursor(Vector2i dir);
 	void setCursorTo(Vector2i pos);
 	void setCursorTo(const std::shared_ptr<GuiComponent>& comp);
+	bool isCursorTo(const std::shared_ptr<GuiComponent>& comp);
 
 	inline std::shared_ptr<GuiComponent> getSelectedComponent()
 	{
@@ -75,7 +76,10 @@ public:
 
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
+	void setSeparatorColor(unsigned int separatorColor) { mSeparatorColor = separatorColor; updateSeparators(); }
 	inline void setUnhandledInputCallback(const std::function<bool(InputConfig* config, Input input)>& func) { mUnhandledInputCallback = func; }
+
+	Vector2i getGridSize() { return mGridSize; }
 
 private:
 	class GridEntry
@@ -101,11 +105,26 @@ private:
 		}
 	};
 
-	float* mRowHeights;
-	float* mColWidths;
+	class GridSizeInfo
+	{
+	public:
+		GridSizeInfo()
+		{
+			value = 0.f;
+			absolute = false;
+		}
+
+		float value;
+		bool absolute;
+
+		float compute(const float& size) { return absolute ? value : value * size; }
+	};
+
+	std::vector<GridSizeInfo*> mRowHeights;
+	std::vector<GridSizeInfo*> mColWidths;
 	
 	std::vector<Renderer::Vertex> mLines;
-	//std::vector<unsigned int> mLineColors;
+
 	unsigned int mSeparatorColor;
 
 	// Update position & size

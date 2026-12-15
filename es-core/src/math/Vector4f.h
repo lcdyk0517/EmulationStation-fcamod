@@ -1,10 +1,10 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_MATH_VECTOR4F_H
 #define ES_CORE_MATH_VECTOR4F_H
 
 #include "math/Misc.h"
 #include <assert.h>
+#include <string>
 
 class Vector2f;
 class Vector3f;
@@ -12,8 +12,11 @@ class Vector3f;
 class Vector4f
 {
 public:
+	Vector4f()
+	{
+		mX = 0; mY = 0; mZ = 0; mW = 0;
+	}
 
-	         Vector4f()                                                                                                                                                { }
 	         Vector4f(const float _f)                                                 : mX(_f),                 mY(_f),                 mZ(_f),                 mW(_f) { }
 	         Vector4f(const float _x, const float _y, const float _z, const float _w) : mX(_x),                 mY(_y),                 mZ(_z),                 mW(_w) { }
 	explicit Vector4f(const Vector2f& _v)                                             : mX(((Vector4f&)_v).mX), mY(((Vector4f&)_v).mY), mZ(0),                  mW(0)  { }
@@ -47,6 +50,8 @@ public:
 	Vector4f&      operator*=(const float& _other)          { *this = *this * _other; return *this; }
 	Vector4f&      operator/=(const float& _other)          { *this = *this / _other; return *this; }
 
+	Vector4f&      operator*=(const Vector2f& _other);
+
 	      float&   operator[](const int _index)             { assert(_index < 4 && "index out of range"); return (&mX)[_index]; }
 	const float&   operator[](const int _index) const       { assert(_index < 4 && "index out of range"); return (&mX)[_index]; }
 
@@ -65,6 +70,12 @@ public:
 	inline       Vector3f& v3()       { return *(Vector3f*)this; }
 	inline const Vector3f& v3() const { return *(Vector3f*)this; }
 
+	inline       Vector2f& xy()		  { return *(Vector2f*)&mX; }
+	inline const Vector2f& xy() const { return *(Vector2f*)&mX; }
+
+	inline       Vector2f& zw()		  { return *(Vector2f*)&mZ; }
+	inline const Vector2f& zw() const { return *(Vector2f*)&mZ; }
+
 	Vector4f& round();
 	Vector4f& lerp (const Vector4f& _start, const Vector4f& _end, const float _fraction);
 
@@ -74,6 +85,10 @@ public:
 	static const Vector4f UnitZ() { return { 0, 0, 1, 0 }; }
 	static const Vector4f UnitW() { return { 0, 0, 0, 1 }; }
 
+	static const Vector4f parseString(const std::string& _input);
+
+	bool empty() { return mX == 0 && mY == 0 && mZ == 0 && mW == 0; }
+	
 private:
 
 	float mX;

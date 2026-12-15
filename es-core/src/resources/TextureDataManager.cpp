@@ -1,27 +1,15 @@
-#include <string>
 #include "resources/TextureDataManager.h"
 
 #include "resources/TextureData.h"
 #include "resources/TextureResource.h"
 #include "Settings.h"
-#include "utils/StringUtil.h"
-#include "utils/FileSystemUtil.h"
-#include <SDL_timer.h>
-#include <chrono>
+#include "Log.h"
+#include "utils/Platform.h"
+#include <algorithm>
+#include <SDL.h>
 
 TextureDataManager::TextureDataManager()
 {
-	unsigned char data[5 * 5 * 4];
-	mBlank = std::shared_ptr<TextureData>(new TextureData(false, false));
-	for (int i = 0; i < (5 * 5); ++i)
-	{
-		data[i * 4] = 0; // (i % 2) * 255;
-		data[i * 4 + 1] = 0; // (i % 2) * 255;
-		data[i * 4 + 2] = 0; // (i % 2) * 255;
-		data[i * 4 + 3] = 0;
-	}
-	mBlank->initFromRGBA(data, 5, 5);
-	
 	mLoader = new TextureLoader(this);
 }
 
@@ -30,25 +18,9 @@ TextureDataManager::~TextureDataManager()
 	delete mLoader;
 }
 
-void TextureDataManager::onTextureLoaded(std::shared_ptr<TextureData> tex)
-{
-	std::unique_lock<std::mutex> lock(mMutex);
-
-	for (auto it = mTextureLookup.cbegin(); it != mTextureLookup.cend(); it++)
-	{
-		std::shared_ptr<TextureData> texture = *(*it).second;		
-		if (texture == tex)
-		{
-			const TextureResource* pResource = it->first;
-			((TextureResource*)pResource)->onTextureLoaded(tex);
-		}
-	}
-}
-
-
 std::shared_ptr<TextureData> TextureDataManager::add(const TextureResource* key, bool tiled, bool linear)
-{
-	std::unique_lock<std::mutex> lock(mMutex);
+{	
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
 
 	// Find the entry in the list
 	auto it = mTextureLookup.find(key);
@@ -69,7 +41,7 @@ std::shared_ptr<TextureData> TextureDataManager::add(const TextureResource* key,
 
 void TextureDataManager::remove(const TextureResource* key)
 {
-	std::unique_lock<std::mutex> lock(mMutex);
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
 
 	// Find the entry in the list
 	auto it = mTextureLookup.find(key);
@@ -84,17 +56,17 @@ void TextureDataManager::remove(const TextureResource* key)
 
 void TextureDataManager::cancelAsync(const TextureResource* key)
 {
-	std::unique_lock<std::mutex> lock(mMutex);
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
 
 	auto it = mTextureLookup.find(key);
 	if (it != mTextureLookup.cend())
 		mLoader->remove(*(*it).second);
 }
 
-std::shared_ptr<TextureData> TextureDataManager::get(const TextureResource* key, bool enableLoading)
+std::shared_ptr<TextureData> TextureDataManager::get(const TextureResource* key, TextureLoadMode enableLoading)
 {
-	std::unique_lock<std::mutex> lock(mMutex);
-
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
+	
 	// If it's in the cache then we want to remove it from it's current location and
 	// move it to the top
 	std::shared_ptr<TextureData> tex;
@@ -102,6 +74,9 @@ std::shared_ptr<TextureData> TextureDataManager::get(const TextureResource* key,
 	if (it != mTextureLookup.cend())
 	{
 		tex = *(*it).second;
+
+		if (enableLoading == TextureLoadMode::NOLOAD)
+			return tex;
 
 		if (mTextures.cbegin() != (*it).second)
 		{
@@ -114,12 +89,13 @@ std::shared_ptr<TextureData> TextureDataManager::get(const TextureResource* key,
 		}
 
 		// Make sure it's loaded or queued for loading
-		if (enableLoading && !tex->isLoaded()) // FCATMP
+		if (enableLoading != TextureLoadMode::MOVETOTOPONLY && !tex->isLoaded())
 		{
-			lock.unlock();
+			//lock.unlock();
 			load(tex);
 		}
 	}
+
 	return tex;
 }
 
@@ -130,123 +106,119 @@ bool TextureDataManager::bind(const TextureResource* key)
 	if (tex != nullptr)
 		bound = tex->uploadAndBind();
 	if (!bound)
-		mBlank->uploadAndBind();
+		getBlankTexture()->uploadAndBind();
 	return bound;
 }
 
-size_t TextureDataManager::getTotalSize()
+size_t TextureDataManager::getTotalMemoryUsage(MemoryUsageType type)
 {
-	std::unique_lock<std::mutex> lock(mMutex);
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
 
 	size_t total = 0;
+
 	for (auto tex : mTextures)
-		total += tex->width() * tex->height() * 4;
+		total += tex->getMemoryUsage(type);
 
 	return total;
-}
-
-size_t TextureDataManager::getCommittedSize()
-{
-	std::unique_lock<std::mutex> lock(mMutex);
-
-	size_t total = 0;
-	for (auto tex : mTextures)
-		total += tex->getVRAMUsage();
-
-	return total;
-}
-
-size_t TextureDataManager::getQueueSize()
-{
-	return mLoader->getQueueSize();
 }
 
 bool compareTextures(const std::shared_ptr<TextureData>& first, const std::shared_ptr<TextureData>& second)
-{	
-	bool isResource = first->mPath.rfind(":/") == 0;
-	bool secondIsResource = second->mPath.rfind(":/") == 0;
+{
+	bool isResource = first->getPath().rfind(":/") == 0;
+	bool secondIsResource = second->getPath().rfind(":/") == 0;
 	if (isResource && !secondIsResource)
 		return true;
 
-	return false;
+	return (second->isRequired() && !first->isRequired());
 }
 
-void TextureDataManager::load(std::shared_ptr<TextureData> tex, bool block)
+void TextureDataManager::cleanupVRAM()
 {
-	// See if it's already loaded
-	if (tex->isLoaded())
+	std::unique_lock<std::recursive_mutex> lock(mMutex);
+
+	size_t maxVRAM = (size_t)Settings::getInstance()->getInt("MaxVRAM") * 1024 * 1024;
+	size_t size = TextureResource::getTotalMemoryUsage(MemoryUsageType::Allocated);
+
+	if (size < maxVRAM)
+		return;
+
+	// Perform cleanup on textures
+	for (auto it = mTextures.crbegin(); it != mTextures.crend(); ++it)
 	{
-		if (tex->isRequiredTextureSizeOk())
-			return;
-		
+		auto tex = *it;
+		if (!tex->isReloadable() || tex->isRequired() || !tex->isLoaded())
+			continue;
+
+		auto textureSize = tex->getMemoryUsage(MemoryUsageType::Allocated); // pass == 0 ? MemoryUsageType::RAM : MemoryUsageType::VRAM);
+		if (textureSize == 0)
+			continue;
+
+		LOG(LogDebug) << "Cleanup VRAM\tReleased : " << tex->getPath().c_str() << ", " << std::to_string(tex->getSize().x()) << "x" << std::to_string(tex->getSize().y());
+
 		tex->releaseVRAM();
 		tex->releaseRAM();
 
-		mLoader->remove(tex);
-		block = true; // Reload instantly or other instances will fade again
+		size -= textureSize;
+		if (size <= maxVRAM)
+			break;
 	}
 
-	// Not loaded. Make sure there is room
-	size_t size = TextureResource::getTotalMemUsage();
-	size_t max_texture = (size_t)Settings::getInstance()->getInt("MaxVRAM") * 1024 * 1024;
-
-	if (size >= max_texture)
+	// On x86 platforms, perform cleanup on textures stored in RAM, limit to 250Mb
+	if (sizeof(void*) == 4)
 	{
-		std::unique_lock<std::mutex> lock(mMutex);
+		size_t maxRAM = 250 * 1024 * 1024;
+		size = TextureResource::getTotalMemoryUsage(MemoryUsageType::RAM);
 
-		std::list<std::shared_ptr<TextureData>> orderedTextures(mTextures);
-		orderedTextures.sort(compareTextures);
-
-		for (auto it = orderedTextures.crbegin(); it != orderedTextures.crend(); ++it)
+		if (size > maxRAM)
 		{
-			if (size < max_texture)
-				break;
-
-			if ((*it) == tex)
-				continue;
-
-			bool changed = false;
-
-			if ((*it)->isLoaded())
+			for (auto it = mTextures.crbegin(); it != mTextures.crend(); ++it)
 			{
-				(*it)->releaseVRAM();
-				(*it)->releaseRAM();
+				auto tex = *it;
+				if (!tex->isReloadable() || tex->isRequired() || !tex->isLoaded())
+					continue;
 
-				changed = true;
-			}
+				auto textureSize = tex->getMemoryUsage(MemoryUsageType::RAM);
+				if (textureSize == 0)
+					continue;
 
-			// It may be already in the loader queue. In this case it wouldn't have been using
-			// any VRAM yet but it will be. Remove it from the loader queue
-			if (mLoader->remove(*it))
-				changed = true;
+				LOG(LogDebug) << "Cleanup RAM\tReleased : " << tex->getPath().c_str() << ", " << std::to_string(tex->getSize().x()) << "x" << std::to_string(tex->getSize().y());
 
-			if (changed)
-			{
-				lock.unlock();
-				size = TextureResource::getTotalMemUsage();
-				lock.lock();
+				tex->releaseRAM();
+
+				size -= textureSize;
+				if (size <= maxRAM)
+					break;
 			}
 		}
 	}
-
-	if (!block)
-	{
-		mLoader->load(tex);
-	}
-	else
-	{				
-		mLoader->remove(tex);
-		tex->load();
-	}
 }
 
-TextureLoader::TextureLoader(TextureDataManager* mgr) : mExit(false)
+void TextureDataManager::load(std::shared_ptr<TextureData> tex, bool block, AnimatedImage* animation)
 {
-	mManager = mgr;
+	// See if it's already loaded
+	if (tex->isLoaded() && !tex->isMaxSizeValid() && tex->getMemoryUsage(MemoryUsageType::Allocated) > 0)
+	{
+		tex->releaseVRAM();
+		tex->releaseRAM();
 
+		block = true; // Reload instantly or other instances will fade again
+	}
+
+	mLoader->remove(tex);	
+
+	if (animation)
+		tex->initAnimatedFrame(*animation);
+	else if (!block)
+		mLoader->load(tex);
+	else
+		tex->load();	
+}
+
+TextureLoader::TextureLoader(TextureDataManager* mgr) : mManager(mgr), mExit(false)
+{
 	int num_threads = std::thread::hardware_concurrency() / 2;
-	if (num_threads == 0)
-		num_threads = 1;
+	if (num_threads < 2)
+		num_threads = 2;
 
 	for (size_t i = 0; i < num_threads; i++)
 		mThreads.push_back(std::thread(&TextureLoader::threadProc, this));
@@ -260,18 +232,27 @@ TextureLoader::~TextureLoader()
 	// Exit the thread
 	mExit = true;
 	mEvent.notify_all();
-	
+
 	for (std::thread& t : mThreads)
-		t.join();	
+		t.join();
 }
+
+#if WIN32
+#include <Windows.h>
+#endif
 
 void TextureLoader::threadProc()
 {
+#if WIN32
+	if (Utils::Platform::isWindows10())
+		SetThreadDescription(GetCurrentThread(), L"TextureLoader::threadProc");
+#endif
+
 	while (true)
-	{
+	{		
 		// Wait for an event to say there is something in the queue
 		std::unique_lock<std::mutex> lock(mLoaderLock);
-		mEvent.wait(lock, [this]() { return mExit || !mTextureDataQ.empty(); });
+		mEvent.wait(lock, [this]() { return !paused && (mExit || !mTextureDataQ.empty()); });
 
 		if (mExit)
 			break;
@@ -279,32 +260,36 @@ void TextureLoader::threadProc()
 		if (!mTextureDataQ.empty())
 		{
 			std::shared_ptr<TextureData> textureData = mTextureDataQ.front();
+
 			mTextureDataQ.pop_front();
-
-			mProcessingTextureDataQ.push_back(textureData);
-
-			lock.unlock();
+			mTextureDataQSet.erase(textureData);
 
 			if (textureData && !textureData->isLoaded())
 			{
-				std::this_thread::yield();
-				textureData->load(true);
+				mProcessingTextureDataQ.insert(textureData);
+
+				lock.unlock();
+
+				try { textureData->load(); }
+				catch (...) { }
+
+				lock.lock();
+
+				mProcessingTextureDataQ.erase(textureData);
 			}
 
-			// Always take it off the in-progress list: a texture that was
-			// already loaded when its turn came used to stay there forever,
-			// keeping its decoded image alive and counted as queued memory.
-			lock.lock();
-			mProcessingTextureDataQ.remove(textureData);
-			lock.unlock();
-
-			std::this_thread::yield();
-		}
+			lock.unlock();			
+		}		
 	}
 }
 
+std::atomic<bool> TextureLoader::paused = false;
+
 void TextureLoader::load(std::shared_ptr<TextureData> textureData)
 {
+//	if (paused)
+	//	return;
+
 	std::unique_lock<std::mutex> lock(mLoaderLock);
 
 	// Make sure it's not already loaded
@@ -312,16 +297,21 @@ void TextureLoader::load(std::shared_ptr<TextureData> textureData)
 		return;
 
 	// If is is currently loading, don't add again
-	if (std::find(mProcessingTextureDataQ.cbegin(), mProcessingTextureDataQ.cend(), textureData) != mProcessingTextureDataQ.cend())
+	if (mProcessingTextureDataQ.find(textureData) != mProcessingTextureDataQ.cend())
 		return;
 
 	// Remove it from the queue if it is already there
-	auto tx = std::find(mTextureDataQ.cbegin(), mTextureDataQ.cend(), textureData);
-	if (tx != mTextureDataQ.cend())
-		mTextureDataQ.erase(tx);
+	if (mTextureDataQSet.erase(textureData) > 0)
+	{
+		auto tx = std::find(mTextureDataQ.cbegin(), mTextureDataQ.cend(), textureData);
+		if (tx != mTextureDataQ.cend())
+			mTextureDataQ.erase(tx);
+	}
 
 	// Put it on the start of the queue as we want the newly requested textures to load first
 	mTextureDataQ.push_front(textureData);
+	mTextureDataQSet.insert(textureData);
+
 	mEvent.notify_one();
 }
 
@@ -330,27 +320,16 @@ bool TextureLoader::remove(std::shared_ptr<TextureData> textureData)
 	// Just remove it from the queue so we don't attempt to load it
 	std::unique_lock<std::mutex> lock(mLoaderLock);
 
-	auto tx = std::find(mTextureDataQ.cbegin(), mTextureDataQ.cend(), textureData);
-	if (tx != mTextureDataQ.cend())
+	if (mTextureDataQSet.erase(textureData) > 0)
 	{
-		mTextureDataQ.erase(tx);
+		auto tx = std::find(mTextureDataQ.cbegin(), mTextureDataQ.cend(), textureData);
+		if (tx != mTextureDataQ.cend())
+			mTextureDataQ.erase(tx);
+
 		return true;
 	}
 
 	return false;
-}
-
-size_t TextureLoader::getQueueSize()
-{
-	std::unique_lock<std::mutex> lock(mLoaderLock);
-
-	// Gets the amount of video memory that will be used once all textures in
-	// the queue are loaded
-	size_t mem = 0;
-	for (auto tex : mTextureDataQ)	
-		mem += tex->width() * tex->height() * 4;
-
-	return mem;
 }
 
 void TextureLoader::clearQueue()
@@ -358,33 +337,47 @@ void TextureLoader::clearQueue()
 	std::unique_lock<std::mutex> lock(mLoaderLock);
 
 	// Just abort any waiting texture
-	mTextureDataQ.clear();
+	mTextureDataQSet.clear();
+	mTextureDataQ.clear();	
+}
+
+int TextureLoader::getQueueSize()
+{
+	std::unique_lock<std::mutex> lock(mLoaderLock);
+	return mTextureDataQSet.size() + mProcessingTextureDataQ.size();
 }
 
 void TextureDataManager::clearQueue()
 {
+	mBlank = nullptr;
+
 	if (mLoader != nullptr)
 		mLoader->clearQueue();
 }
 
-void TextureLoader::waitIdle()
+int TextureDataManager::getQueueSize()
 {
-	// drop queued work, then wait (max ~2 s) for in-flight decodes to finish
-	for (int i = 0; i < 200; i++)
-	{
-		{
-			std::unique_lock<std::mutex> lock(mLoaderLock);
-			mTextureDataQ.clear();
-			mTextureDataLookup.clear();
-			if (mProcessingTextureDataQ.empty())
-				return;
-		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	}
+	return mLoader ? mLoader->getQueueSize() : 0;
 }
 
-void TextureDataManager::waitIdle()
+std::shared_ptr<TextureData> TextureDataManager::getBlankTexture()
 {
-	if (mLoader != nullptr)
-		mLoader->waitIdle();
+	if (mBlank == nullptr)
+	{
+		mBlank = std::make_shared<TextureData>(false, false);
+
+		int size = 8;
+		unsigned char* data = new unsigned char[size * size * 4];
+		for (int i = 0; i < size * size; ++i)
+		{
+			data[i * 4] = 0;
+			data[i * 4 + 1] = 0;
+			data[i * 4 + 2] = 0;
+			data[i * 4 + 3] = 0;
+		}
+
+		mBlank->initFromRGBA(data, size, size);
+	}
+
+	return mBlank;
 }

@@ -9,10 +9,10 @@
 #include "components/SwitchComponent.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditPopupKeyboard.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 #include "Log.h"
 #include "Window.h"
-#include "platform.h"
+#include "guis/arkos4clone/ArkOSUtil.h"
 
 namespace
 {

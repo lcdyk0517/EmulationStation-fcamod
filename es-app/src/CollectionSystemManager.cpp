@@ -1,4 +1,3 @@
-#include <string>
 #include "CollectionSystemManager.h"
 
 #include "guis/GuiInfoPopup.h"
@@ -7,17 +6,22 @@
 #include "views/gamelist/IGameListView.h"
 #include "views/ViewController.h"
 #include "FileData.h"
+#include "FileSorts.h"
 #include "FileFilterIndex.h"
 #include "Log.h"
 #include "Settings.h"
 #include "SystemData.h"
 #include "ThemeData.h"
+#include "LocaleES.h"
 #include <pugixml/src/pugixml.hpp>
 #include <fstream>
 #include "Gamelist.h"
 #include "FileSorts.h"
+#include "views/gamelist/ISimpleGameListView.h"
+#include "PlatformId.h"
 #include "utils/ThreadPool.h"
-#include "utils/AsyncUtil.h"
+#include "Genres.h"
+#include "Paths.h"
 
 std::string myCollectionsName = "collections";
 
@@ -29,48 +33,86 @@ CollectionSystemManager* CollectionSystemManager::sInstance = NULL;
 
 std::vector<CollectionSystemDecl> CollectionSystemManager::getSystemDecls()
 {
-	CollectionSystemDecl systemDecls[] = {
-		//type                  name            long name            //default sort              // theme folder            // isCustom
-		{ AUTO_ALL_GAMES,       "all",          "all games",         "filename, ascending",      "auto-allgames",           false,		true },
-		{ AUTO_LAST_PLAYED,     "recent",       "last played",       "last played, descending",  "auto-lastplayed",         false,		true },
-		{ AUTO_FAVORITES,       "favorites",    "favorites",         "filename, ascending",      "auto-favorites",          false,		true },
-		{ AUTO_AT2PLAYERS,      "2players",	    "2 players",         "filename, ascending",    "auto-at2players",         false,       true },
-		{ AUTO_AT4PLAYERS,      "4players",     "4 players",         "filename, ascending",    "auto-at4players",         false,       true },
-		{ AUTO_NEVER_PLAYED,    "neverplayed",  "never played",      "filename, ascending",    "auto-neverplayed",        false,       true },
+	CollectionSystemDecl systemDecls[] = 
+	{
+		//type						name            long name                 default sort					  theme folder               isCustom     displayIfEmpty
+		{ AUTO_ALL_GAMES,			"all",				_("all games"),         FileSorts::FILENAME_ASCENDING,    "auto-allgames",           false,       true },
+		{ AUTO_LAST_PLAYED,			"recent",			_("last played"),       FileSorts::LASTPLAYED_ASCENDING,  "auto-lastplayed",         false,       true },
+		{ AUTO_FAVORITES,			"favorites",		_("favorites"),         FileSorts::FILENAME_ASCENDING,    "auto-favorites",          false,       true },
+		{ AUTO_AT2PLAYERS,			"2players",			_("2 players"),         FileSorts::FILENAME_ASCENDING,    "auto-at2players",         false,       true }, 
+		{ AUTO_AT4PLAYERS,			"4players",			_("4 players"),         FileSorts::FILENAME_ASCENDING,    "auto-at4players",         false,       true }, 
+		{ AUTO_NEVER_PLAYED,		"neverplayed",		_("never played"),      FileSorts::FILENAME_ASCENDING,    "auto-neverplayed",        false,       true }, 
+		{ AUTO_RETROACHIEVEMENTS,	"retroachievements",_("RetroAchievements"),  FileSorts::FILENAME_ASCENDING,    "auto-retroachievements",        false,       true }, 
 
 		// Arcade meta 
-		{ AUTO_ARCADE,           "arcade",      "arcade",				"filename, ascending",    "arcade",				     false,      true },
+		{ AUTO_ARCADE,				 "arcade",			_("arcade"),            FileSorts::FILENAME_ASCENDING,    "arcade",				     false,       true }, 
+		{ AUTO_VERTICALARCADE,		 "vertical",		_("vertical arcade"),   FileSorts::FILENAME_ASCENDING,    "auto-verticalarcade",     false,       true }, 
+		{ AUTO_LIGHTGUN,			 "lightgun",		_("lightgun games"),    FileSorts::FILENAME_ASCENDING,    "auto-lightgun",           false,       true },
+		{ AUTO_WHEEL,				 "wheel",			_("wheel games"),    FileSorts::FILENAME_ASCENDING,    "auto-wheel",           false,       true },
+		{ AUTO_TRACKBALL,			 "trackball",			_("trackball games"),    FileSorts::FILENAME_ASCENDING,    "auto-trackball",           false,       true },
+		{ AUTO_SPINNER,			 "spinner",			_("spinner games"),    FileSorts::FILENAME_ASCENDING,    "auto-spinner",           false,       true }, 
 
-		// Arcade systems
-		{ CPS1_COLLECTION,      "zcps1",       "cps1",                 "filename, ascending",    "cps1",                    false,       false },
-		{ CPS2_COLLECTION,      "zcps2",       "cps2",                 "filename, ascending",    "cps2",                    false,       false },
-		{ CPS3_COLLECTION,      "zcps3",       "cps3",                 "filename, ascending",    "cps3",                    false,       false },
-		{ CAVE_COLLECTION,      "zcave",       "cave",                 "filename, ascending",    "cave",                    false,       false },
-		{ NEOGEO_COLLECTION,    "zneogeo",     "neogeo",               "filename, ascending",    "neogeo",                  false,       false },
-		{ SEGA_COLLECTION,      "zsega",       "sega",                 "filename, ascending",    "sega",                    false,       false },
-		{ IREM_COLLECTION,      "zirem",       "irem",                 "filename, ascending",    "irem",                    false,       false },
-		{ MIDWAY_COLLECTION,    "zmidway",     "midway",               "filename, ascending",    "midway",                  false,       false },
-		{ CAPCOM_COLLECTION,    "zcapcom",     "capcom",               "filename, ascending",    "capcom",                  false,       false },
-		{ TECMO_COLLECTION,     "ztecmo",      "tecmo",                "filename, ascending",    "tecmo",                   false,       false },
-		{ SNK_COLLECTION,       "zsnk",        "snk",                  "filename, ascending",    "snk",                     false,       false },
-		{ NAMCO_COLLECTION,     "znamco",      "namco",                "filename, ascending",    "namco",                   false,       false },
-		{ TAITO_COLLECTION,     "ztaito",      "taito",                "filename, ascending",    "taito",                   false,       false },
-		{ KONAMI_COLLECTION,    "zkonami",     "konami",               "filename, ascending",    "konami",                  false,       false },
-		{ JALECO_COLLECTION,    "zjaleco",     "jaleco",               "filename, ascending",    "jaleco",                  false,       false },
-		{ ATARI_COLLECTION,     "zatari",      "atari",                "filename, ascending",    "atari",                   false,       false },
-		{ NINTENDO_COLLECTION,  "znintendo",   "nintendo",             "filename, ascending",    "nintendo",                false,       false },
-		{ SAMMY_COLLECTION,     "zsammy",      "sammy",                "filename, ascending",    "sammy",                   false,       false },
-		{ ACCLAIM_COLLECTION,   "zacclaim",    "acclaim",              "filename, ascending",    "acclaim",                 false,       false },
-		{ PSIKYO_COLLECTION,    "zpsiko",      "psiko",                "filename, ascending",    "psiko",                   false,       false },
-		{ KANEKO_COLLECTION,    "zkaneko",     "kaneko",               "filename, ascending",    "kaneko",                  false,       false },
-		{ COLECO_COLLECTION,    "zcoleco",     "coleco",               "filename, ascending",    "coleco",                  false,       false },
-		{ ATLUS_COLLECTION,     "zatlus",      "atlus",                "filename, ascending",    "atlus",                   false,       false },
-		{ BANPRESTO_COLLECTION, "zbanpresto",  "banpresto",            "filename, ascending",    "banpresto",               false,       false },
-
-		{ CUSTOM_COLLECTION,    myCollectionsName,  "collections",    "filename, ascending",      "custom-collections",      true,		 true }
+		// Custom collection
+		{ CUSTOM_COLLECTION,		myCollectionsName,  _("collections"),   FileSorts::FILENAME_ASCENDING,    "custom-collections",      true,        true }
 	};
 
-	return std::vector<CollectionSystemDecl>(systemDecls, systemDecls + sizeof(systemDecls) / sizeof(systemDecls[0]));
+	auto ret = std::vector<CollectionSystemDecl>(systemDecls, systemDecls + sizeof(systemDecls) / sizeof(systemDecls[0]));
+
+	// Per Genre collections
+	for (auto genre : Genres::getGameGenres())
+	{
+		if (genre->parentId != 0)
+			continue;
+
+		if (genre->id == GENRE_LIGHTGUN) // see AUTO_LIGHTGUN instead
+			continue;
+
+		if (genre->id == GENRE_WHEEL) // see AUTO_WHEEL instead
+			continue;
+
+		if (genre->id == GENRE_TRACKBALL) // see AUTO_TRACKBALL instead
+			continue;
+
+		if (genre->id == GENRE_SPINNER) // see AUTO_SPINNER instead
+			continue;
+
+		std::string shortName = genre->parent == nullptr ? genre->nom_en : genre->parent->nom_en + "_" + genre->nom_en;
+		shortName = Utils::String::toLower(shortName);
+		shortName = Utils::String::replace(shortName, " ", "");
+		shortName = Utils::String::replace(shortName, "'", "");
+		shortName = Utils::String::replace(shortName, ",", "");
+		shortName = Utils::String::replace(shortName, "-", "");
+		shortName = Utils::String::replace(shortName, "game", "");
+
+		std::string longName = genre->parent == nullptr ? genre->getLocalizedName() : genre->parent->getLocalizedName() + " / " + genre->getLocalizedName();
+
+		CollectionSystemDecl decl;
+		decl.type = (CollectionSystemType)(10000 + genre->id);
+		decl.name = "_" + shortName;
+		decl.longName = longName;
+		decl.defaultSortId = FileSorts::FILENAME_ASCENDING;
+		decl.themeFolder = "auto-" + shortName;
+		decl.isCustom = false;
+		decl.displayIfEmpty = false;
+		ret.push_back(decl);
+	}
+
+	// Arcade systems
+	for (auto arcade : PlatformIds::ArcadeSystems)
+	{
+		CollectionSystemDecl decl;
+		decl.type = (CollectionSystemType) (1000 + arcade.first);
+		decl.name = "z" + arcade.second.first;
+		decl.longName = arcade.second.second;
+		decl.defaultSortId = FileSorts::FILENAME_ASCENDING;
+		decl.themeFolder = arcade.second.first;
+		decl.isCustom = false;
+		decl.displayIfEmpty = false;
+		ret.push_back(decl);
+	}
+
+
+	return ret;
 }
 
 CollectionSystemManager::CollectionSystemManager(Window* window) : mWindow(window)
@@ -78,60 +120,82 @@ CollectionSystemManager::CollectionSystemManager(Window* window) : mWindow(windo
 	// create a map
 	std::vector<CollectionSystemDecl> tempSystemDecl = getSystemDecls();
 
-	for (std::vector<CollectionSystemDecl>::const_iterator it = tempSystemDecl.cbegin(); it != tempSystemDecl.cend(); ++it )
+	for (auto it = tempSystemDecl.cbegin(); it != tempSystemDecl.cend(); ++it )
 		mCollectionSystemDeclsIndex[(*it).name] = (*it);
 
 	// creating standard environment data
 	mCollectionEnvData = new SystemEnvironmentData;
 	mCollectionEnvData->mStartPath = "";
 	mCollectionEnvData->mLaunchCommand = "";
-	std::vector<PlatformIds::PlatformId> allPlatformIds;
-	allPlatformIds.push_back(PlatformIds::PLATFORM_IGNORE);
-	mCollectionEnvData->mPlatformIds = allPlatformIds;
+	mCollectionEnvData->mPlatformIds.insert(PlatformIds::PLATFORM_IGNORE);
 
 	std::string path = getCollectionsFolder();
 	if(!Utils::FileSystem::exists(path))
 		Utils::FileSystem::createDirectory(path);
-
-	mIsEditingCustom = false;
-	mEditingCollection = "Favorites";
-	mEditingCollectionSystemData = NULL;
+		
 	mCustomCollectionsBundle = NULL;
 }
 
 CollectionSystemManager::~CollectionSystemManager()
 {
-	assert(sInstance == this);
 	removeCollectionsFromDisplayedSystems();
 
 	// iterate the map
-	for(std::map<std::string, CollectionSystemData>::const_iterator it = mCustomCollectionSystemsData.cbegin() ; it != mCustomCollectionSystemsData.cend() ; it++ )
+	for(auto it = mCustomCollectionSystemsData.cbegin() ; it != mCustomCollectionSystemsData.cend() ; it++ )
 	{
-		if (it->second.isPopulated)
-		{
+		if (it->second.filteredIndex != nullptr)
+			delete it->second.filteredIndex;
+		else if (it->second.isPopulated)
 			saveCustomCollection(it->second.system);
-		}
+
 		delete it->second.system;
 	}
+
+	for (auto it = mAutoCollectionSystemsData.cbegin(); it != mAutoCollectionSystemsData.cend(); it++)
+		delete it->second.system;
+
+	if (mCustomCollectionsBundle != nullptr)
+	{
+		delete mCustomCollectionsBundle;
+		mCustomCollectionsBundle = nullptr;
+	}
+
+	if (mCollectionEnvData != nullptr)
+	{
+		delete mCollectionEnvData;
+		mCollectionEnvData = nullptr;
+	}
+
 	sInstance = NULL;
 }
 
-bool systemSortByAlpha(SystemData* sys1, SystemData* sys2)
+static bool systemByAlphaSort(SystemData* sys1, SystemData* sys2)
 {
 	std::string name1 = Utils::String::toUpper(sys1->getFullName());
 	std::string name2 = Utils::String::toUpper(sys2->getFullName());
 	return name1.compare(name2) < 0;
 }
 
-bool systemSortByManufacturer(SystemData* sys1, SystemData* sys2)
-{
-	// Move collections to end
+static bool systemByManufacurerSort(SystemData* sys1, SystemData* sys2)
+{	
+	// Move collection at End
 	if (sys1->isCollection() != sys2->isCollection())
 		return sys2->isCollection();
+
+	// Move custom collections before auto collections
+	if (sys1->isCollection() && sys2->isCollection())
+	{
+		std::string hw1 = Utils::String::toUpper(sys1->getSystemMetadata().hardwareType);
+		std::string hw2 = Utils::String::toUpper(sys2->getSystemMetadata().hardwareType);
+
+		if (hw1 != hw2)
+			return hw1.compare(hw2) >= 0;
+	}
 	
-	// Order by Manufacturer
+	// Order by manufacturer
 	std::string mf1 = Utils::String::toUpper(sys1->getSystemMetadata().manufacturer);
 	std::string mf2 = Utils::String::toUpper(sys2->getSystemMetadata().manufacturer);
+
 	if (mf1 != mf2)
 		return mf1.compare(mf2) < 0;
 
@@ -142,10 +206,56 @@ bool systemSortByManufacturer(SystemData* sys1, SystemData* sys2)
 		return false;
 
 	// Then by name
-	return systemSort(sys1, sys2);
+	std::string name1 = Utils::String::toUpper(sys1->getName());
+	std::string name2 = Utils::String::toUpper(sys2->getName());
+	return name1.compare(name2) < 0;
 }
 
-bool systemSortByReleaseDate(SystemData* sys1, SystemData* sys2)
+static bool systemBySubgroupSort(SystemData* sys1, SystemData* sys2)
+{	
+	// Move collection at End
+	if (sys1->isCollection() != sys2->isCollection())
+		return sys2->isCollection();
+
+	// Move custom collections before auto collections
+	if (sys1->isCollection() && sys2->isCollection())
+	{
+		std::string hw1 = Utils::String::toUpper(sys1->getSystemMetadata().hardwareType);
+		std::string hw2 = Utils::String::toUpper(sys2->getSystemMetadata().hardwareType);
+
+		if (hw1 != hw2)
+			return hw1.compare(hw2) >= 0;
+	}
+	
+	// Order by manufacturer
+	std::string mf1 = Utils::String::toUpper(sys1->getSystemMetadata().manufacturer);
+	std::string mf2 = Utils::String::toUpper(sys2->getSystemMetadata().manufacturer);
+
+	if (mf1 != mf2)
+		return mf1.compare(mf2) < 0;
+
+	// Order by hardware
+	if (!sys1->isCollection() || !sys2->isCollection())
+	{
+		std::string hw1 = Utils::String::toUpper(sys1->getSystemMetadata().hardwareType);
+		std::string hw2 = Utils::String::toUpper(sys2->getSystemMetadata().hardwareType);
+		if (hw1 != hw2)
+			return hw1.compare(hw2) < 0;
+	}
+
+	// Then by release date 
+	if (sys1->getSystemMetadata().releaseYear < sys2->getSystemMetadata().releaseYear)
+		return true;
+	else if (sys1->getSystemMetadata().releaseYear > sys2->getSystemMetadata().releaseYear)
+		return false;
+
+	// Then by name
+	std::string name1 = Utils::String::toUpper(sys1->getName());
+	std::string name2 = Utils::String::toUpper(sys2->getName());
+	return name1.compare(name2) < 0;
+}
+
+static bool systemByReleaseDate(SystemData* sys1, SystemData* sys2)
 {
 	// Order by hardware
 	int mf1 = sys1->getSystemMetadata().releaseYear;
@@ -163,7 +273,7 @@ bool systemSortByReleaseDate(SystemData* sys1, SystemData* sys2)
 	return name1.compare(name2) < 0;
 }
 
-bool systemSortByHardware(SystemData* sys1, SystemData* sys2)
+static bool systemByHardwareSort(SystemData* sys1, SystemData* sys2)
 {
 	// Move collection at End
 	if (sys1->isCollection() != sys2->isCollection())
@@ -181,6 +291,24 @@ bool systemSortByHardware(SystemData* sys1, SystemData* sys2)
 	return name1.compare(name2) < 0;
 }
 
+static bool systemByHardwareYearSort(SystemData* sys1, SystemData* sys2)
+{
+	// Move collection at End
+	if (sys1->isCollection() != sys2->isCollection())
+		return sys2->isCollection();
+
+	// Order by hardware
+	std::string mf1 = Utils::String::toUpper(sys1->getSystemMetadata().hardwareType);
+	std::string mf2 = Utils::String::toUpper(sys2->getSystemMetadata().hardwareType);
+	if (mf1 != mf2)
+		return mf1.compare(mf2) < 0;
+
+	// Then by year
+	int y1 = sys1->getSystemMetadata().releaseYear;
+	int y2 = sys2->getSystemMetadata().releaseYear;
+	return y1 < y2;
+}
+
 CollectionSystemManager* CollectionSystemManager::get()
 {
 	assert(sInstance);
@@ -189,7 +317,7 @@ CollectionSystemManager* CollectionSystemManager::get()
 
 void CollectionSystemManager::init(Window* window)
 {
-	assert(!sInstance);
+	deinit();
 	sInstance = new CollectionSystemManager(window);
 }
 
@@ -198,92 +326,93 @@ void CollectionSystemManager::deinit()
 	if (sInstance)
 	{
 		delete sInstance;
+		sInstance = nullptr;
 	}
 }
 
 void CollectionSystemManager::saveCustomCollection(SystemData* sys)
 {
-	std::string name = sys->getName();	
-	auto games = sys->getRootFolder()->getChildren();
-
+	std::string name = sys->getName();
+	auto games = sys->getRootFolder()->getChildren();	
 	bool found = mCustomCollectionSystemsData.find(name) != mCustomCollectionSystemsData.cend();
 	if (found) 
 	{
 		CollectionSystemData sysData = mCustomCollectionSystemsData.at(name);
 		if (sysData.needsSave)
 		{
-			auto home = Utils::FileSystem::getHomePath();
+			std::string relativeTo = Paths::getRootPath();
 
 			std::ofstream configFile;
 			configFile.open(getCustomCollectionConfigPath(name));
-			for(auto iter = games.cbegin(); iter != games.cend(); ++iter)
+			for (auto iter = games.cbegin(); iter != games.cend(); ++iter)
 			{
 				std::string path = (*iter)->getKey();
 
-				path = Utils::FileSystem::createRelativePath(path, "portnawak", true);
-				
+				// Allow collection items to be portable, relative to home
+				path = Utils::FileSystem::createRelativePath(path, relativeTo, true);
+
 				configFile << path << std::endl;
 			}
+
 			configFile.close();
 		}
 	}
 	else
 	{
-		LOG(LogError) << "CollectionSystemManager::saveCustomCollection() - Couldn't find collection to save! " << name;
+		LOG(LogError) << "Couldn't find collection to save! " << name;
 	}
 }
 
 /* Methods to load all Collections into memory, and handle enabling the active ones */
 // loads all Collection Systems
-void CollectionSystemManager::loadCollectionSystems(bool async)
+void CollectionSystemManager::loadCollectionSystems()
 {
 	initAutoCollectionSystems();
+	
 	CollectionSystemDecl decl = mCollectionSystemDeclsIndex[myCollectionsName];
 	mCustomCollectionsBundle = createNewCollectionEntry(decl.name, decl, false);
-	// we will also load custom systems here
-	initCustomCollectionSystems();
-	if(Settings::getInstance()->getString("CollectionSystemsAuto") != "" || Settings::getInstance()->getString("CollectionSystemsCustom") != "")
-	{
-		// Now see which ones are enabled
-		loadEnabledListFromSettings();
 
-		
-		// add to the main System Vector, and create Views as needed
-		if (!async)
-			updateSystemsList();
-	}
+	initCustomCollectionSystems();
+	loadEnabledListFromSettings();	
 }
 
 // loads settings
 void CollectionSystemManager::loadEnabledListFromSettings()
 {
 	// we parse the auto collection settings list
-	std::vector<std::string> autoSelected = Utils::String::commaStringToVector(Settings::getInstance()->getString("CollectionSystemsAuto"));
+	std::vector<std::string> autoSelected = Utils::String::split(Settings::getInstance()->getString("CollectionSystemsAuto"), ',', true);
+
+	// Always keep "all games" enabled: quick search depends on it
+	if (std::find(autoSelected.cbegin(), autoSelected.cend(), "all") == autoSelected.cend())
+		autoSelected.insert(autoSelected.cbegin(), "all");
+
+	auto autoSetting = Utils::String::vectorToCommaString(autoSelected);
+	if (Settings::getInstance()->getString("CollectionSystemsAuto") != autoSetting)
+		Settings::getInstance()->setString("CollectionSystemsAuto", autoSetting);
 
 	// iterate the map
-	for(std::map<std::string, CollectionSystemData>::iterator it = mAutoCollectionSystemsData.begin() ; it != mAutoCollectionSystemsData.end() ; it++ )
-	{
-		it->second.isEnabled = (std::find(autoSelected.cbegin(), autoSelected.cend(), it->first) != autoSelected.cend());
-	}
+	for(auto& item : mAutoCollectionSystemsData)
+		item.second.isEnabled = (item.first == "all" || std::find(autoSelected.cbegin(), autoSelected.cend(), item.first) != autoSelected.cend());
 
 	// we parse the custom collection settings list
-	std::vector<std::string> customSelected = Utils::String::commaStringToVector(Settings::getInstance()->getString("CollectionSystemsCustom"));
+	std::vector<std::string> customSelected = Utils::String::split(Settings::getInstance()->getString("CollectionSystemsCustom"), ',', true);
 
 	// iterate the map
-	for(std::map<std::string, CollectionSystemData>::iterator it = mCustomCollectionSystemsData.begin() ; it != mCustomCollectionSystemsData.end() ; it++ )
-	{
-		it->second.isEnabled = (std::find(customSelected.cbegin(), customSelected.cend(), it->first) != customSelected.cend());
-	}
+	for (auto& item : mCustomCollectionSystemsData)
+		item.second.isEnabled = (std::find(customSelected.cbegin(), customSelected.cend(), item.first) != customSelected.cend());
 }
 
 // updates enabled system list in System View
 void CollectionSystemManager::updateSystemsList()
 {
+	updateSystemsFromTheme();
+
 	auto sortMode = Settings::getInstance()->getString("SortSystems");
-	// isManufacturerSupported() seems to be used as a proxy for "is extra metadata available" even though it only checks for manufacturer
-	bool sortByManufacturer = SystemData::isManufacturerSupported() && sortMode == "manufacturer";
-	bool sortByHardware = SystemData::isManufacturerSupported() && sortMode == "hardware";
-	bool sortByReleaseDate = SystemData::isManufacturerSupported() && sortMode == "releaseDate";
+	bool sortByManufacturer = SystemData::IsManufacturerSupported && sortMode == "manufacturer";
+	bool sortByHardware = SystemData::IsManufacturerSupported && sortMode == "hardware";
+	bool sortByHardwareYear = SystemData::IsManufacturerSupported && sortMode == "hardware-year";
+	bool sortByReleaseDate = SystemData::IsManufacturerSupported && sortMode == "releaseDate";
+	bool sortBySubgroup = SystemData::IsManufacturerSupported && sortMode == "subgroup";
 
 	// remove all Collection Systems
 	removeCollectionsFromDisplayedSystems();
@@ -294,36 +423,42 @@ void CollectionSystemManager::updateSystemsList()
 	// add custom enabled ones
 	addEnabledCollectionsToDisplayedSystems(&mCustomCollectionSystemsData, &map);
 
-	if (!sortMode.empty()) {
-		if (sortByManufacturer)
-			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemSortByManufacturer);
-		else if (sortByHardware)
-			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemSortByHardware);
-		else if (sortByReleaseDate)
-			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemSortByReleaseDate);
-		else if (sortMode == "alpha")
-			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemSortByAlpha);
-	}
-
-	if(mCustomCollectionsBundle->getRootFolder()->getChildren().size() > 0)
-		SystemData::sSystemVector.push_back(mCustomCollectionsBundle);
+	if (!sortMode.empty() && !sortByManufacturer && !sortByHardware && !sortByHardwareYear && !sortByReleaseDate && !sortBySubgroup)
+		std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemByAlphaSort);
 
 	// add auto enabled ones
 	addEnabledCollectionsToDisplayedSystems(&mAutoCollectionSystemsData, &map);
-	/*
-	// create views for collections, before reload
-	for(auto sysIt = SystemData::sSystemVector.cbegin(); sysIt != SystemData::sSystemVector.cend(); sysIt++)
-	{
-		if ((*sysIt)->isCollection())
-		{
-			ViewController::get()->getGameListView((*sysIt));
-		}
-	}*/
 
-	// if we were editing a custom collection, and it's no longer enabled, exit edit mode
-	if(mIsEditingCustom && !mEditingCollectionSystemData->isEnabled)
+	// Add custom collections bundle to the system list, if there are items
+	if (mCustomCollectionsBundle->getRootFolder()->getChildren().size() > 0)
+		SystemData::sSystemVector.push_back(mCustomCollectionsBundle);
+
+	if (!sortMode.empty())
 	{
-		exitEditMode();
+		if (sortByManufacturer)
+			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemByManufacurerSort);
+		else if (sortByHardware)
+			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemByHardwareSort);
+		else if (sortByHardwareYear)
+			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemByHardwareYearSort);
+		else if (sortByReleaseDate)
+			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemByReleaseDate);
+		else if (sortBySubgroup)
+			std::sort(SystemData::sSystemVector.begin(), SystemData::sSystemVector.end(), systemBySubgroupSort);
+
+		// Move RetroPie / Retrobat system to end
+		for (auto sysIt = SystemData::sSystemVector.cbegin(); sysIt != SystemData::sSystemVector.cend(); )
+		{
+			if ((*sysIt)->getName() == "retropie" || (*sysIt)->getName() == "retrobat")
+			{
+				SystemData* retroPieSystem = (*sysIt);
+				sysIt = SystemData::sSystemVector.erase(sysIt);
+				SystemData::sSystemVector.push_back(retroPieSystem);
+				break;
+			}
+			else
+				sysIt++;
+		}
 	}
 }
 
@@ -338,79 +473,75 @@ void CollectionSystemManager::refreshCollectionSystems(FileData* file)
 	allCollections.insert(mAutoCollectionSystemsData.cbegin(), mAutoCollectionSystemsData.cend());
 	allCollections.insert(mCustomCollectionSystemsData.cbegin(), mCustomCollectionSystemsData.cend());
 
-	for(auto sysDataIt = allCollections.cbegin(); sysDataIt != allCollections.cend(); sysDataIt++)
-	{
-		updateCollectionSystem(file, sysDataIt->second);
-	}
+	for (auto sys : allCollections)
+		updateCollectionSystem(file, sys.second);
 }
 
-void CollectionSystemManager::updateCollectionSystem(FileData* file, CollectionSystemData sysData)
+void CollectionSystemManager::updateCollectionSystem(FileData* file, const CollectionSystemData& sysData)
 {
-	if (sysData.isPopulated)
+	if (!sysData.isPopulated)
+		return;
+
+	// collection files use the full path as key, to avoid clashes
+	std::string key = file->getFullPath();
+
+	SystemData* curSys = sysData.system;
+	FileData*   collectionEntry = curSys->getRootFolder()->FindByPath(key);
+	FolderData* rootFolder = curSys->getRootFolder();
+	std::string name = curSys->getName();
+
+	auto view = ViewController::get()->getGameListView(curSys, false);
+
+	if (collectionEntry != nullptr)
 	{
-		// collection files use the full path as key, to avoid clashes
-		std::string key = file->getFullPath();
+		// remove from index, so we can re-index metadata after refreshing
+		curSys->removeFromIndex(collectionEntry);
 
-		SystemData* curSys = sysData.system;	
-		FileData* collectionEntry = curSys->getRootFolder()->FindByPath(key);
-
-		FolderData* rootFolder = curSys->getRootFolder();
-		
-		std::string name = curSys->getName();
-
-		if (collectionEntry != nullptr) 
+		// found and we are removing
+		if (name == "favorites" && !file->getFavorite())
 		{
-			// if we found it, we need to update it
-			// remove from index, so we can re-index metadata after refreshing
-			curSys->removeFromIndex(collectionEntry);
-			collectionEntry->refreshMetadata();
-			// found and we are removing
-			if (name == "favorites" && file->getMetadata().get("favorite") == "false") {
-				// need to check if still marked as favorite, if not remove
-				ViewController::get()->getGameListView(curSys).get()->remove(collectionEntry, false);
-				
-				ViewController::get()->onFileChanged(file, FILE_METADATA_CHANGED);
-				ViewController::get()->getGameListView(curSys)->onFileChanged(collectionEntry, FILE_METADATA_CHANGED);
-			}
+			if (view != nullptr)
+				view.get()->remove(collectionEntry);
 			else
-			{
-				// re-index with new metadata
-				curSys->addToIndex(collectionEntry);
-				ViewController::get()->onFileChanged(collectionEntry, FILE_METADATA_CHANGED);
-			}
+				delete collectionEntry;
+
+			collectionEntry = nullptr;
 		}
 		else
 		{
-			// we didn't find it here - we need to check if we should add it
-			if (name == "recent" && file->getMetadata().get("playcount") > "0" && includeFileInAutoCollections(file) ||
-				name == "favorites" && file->getMetadata().get("favorite") == "true") {
-				CollectionFileData* newGame = new CollectionFileData(file, curSys);
-				rootFolder->addChild(newGame);
-				curSys->addToIndex(newGame);
-				
-				ViewController::get()->onFileChanged(file, FILE_METADATA_CHANGED);
-				ViewController::get()->getGameListView(curSys)->onFileChanged(newGame, FILE_METADATA_CHANGED);
-			}
+			// re-index with new metadata
+			curSys->addToIndex(collectionEntry);
 		}
-
-		curSys->updateDisplayedGameCount();
-
-		if (name == "recent")
-		{
-			sortLastPlayed(curSys);
-			trimCollectionCount(rootFolder, LAST_PLAYED_MAX);
-			ViewController::get()->onFileChanged(rootFolder, FILE_METADATA_CHANGED);
-		}
-		else
-			ViewController::get()->onFileChanged(rootFolder, FILE_SORTED);
 	}
+	else
+	{
+		// we didn't find it here - we need to check if we should add it
+		if (name == "recent" && file->getMetadata(MetaDataId::PlayCount) > "0" && includeFileInAutoCollections(file) ||
+			name == "favorites" && file->getFavorite())
+		{
+			auto newGame = new CollectionFileData(file, curSys);
+			rootFolder->addChild(newGame);
+			curSys->addToIndex(newGame);
+		}
+	}
+
+	curSys->updateDisplayedGameCount();
+
+	if (name == "recent")
+	{
+		sortLastPlayed(curSys);
+		trimCollectionCount(rootFolder, LAST_PLAYED_MAX);
+	}
+	
+	if (view != nullptr)
+		view->onFileChanged(rootFolder, name == "recent" || collectionEntry == nullptr ? FILE_METADATA_CHANGED : FILE_SORTED);
 }
 
 void CollectionSystemManager::sortLastPlayed(SystemData* system)
 {
 	if (system->getName() != "recent")
 		return;
-	
+
 	FolderData* rootFolder = system->getRootFolder();
 	system->setSortId(FileSorts::LASTPLAYED_DESCENDING);
 
@@ -426,15 +557,15 @@ void CollectionSystemManager::trimCollectionCount(FolderData* rootFolder, int li
 {
 	SystemData* curSys = rootFolder->getSystem();
 	std::shared_ptr<IGameListView> listView = ViewController::get()->getGameListView(curSys, false);
-
+	
 	auto& childs = rootFolder->getChildren();
 	while ((int)childs.size() > limit)
 	{
 		CollectionFileData* gameToRemove = (CollectionFileData*)childs.back();
-		if (listView == nullptr)
-			delete gameToRemove;
+		if (listView != nullptr)
+			listView.get()->remove(gameToRemove);
 		else
-			listView.get()->remove(gameToRemove, false);
+			delete gameToRemove;
 	}
 }
 
@@ -443,64 +574,36 @@ void CollectionSystemManager::deleteCollectionFiles(FileData* file)
 {
 	// collection files use the full path as key, to avoid clashes
 	std::string key = file->getFullPath();
+
 	// find games in collection systems
 	std::map<std::string, CollectionSystemData> allCollections;
 	allCollections.insert(mAutoCollectionSystemsData.cbegin(), mAutoCollectionSystemsData.cend());
 	allCollections.insert(mCustomCollectionSystemsData.cbegin(), mCustomCollectionSystemsData.cend());
 
-	for(auto sysDataIt = allCollections.begin(); sysDataIt != allCollections.end(); sysDataIt++)
+	for (auto sysDataIt = allCollections.begin(); sysDataIt != allCollections.end(); sysDataIt++)
 	{
-		if (sysDataIt->second.isPopulated)
-		{
-			FileData* collectionEntry = (sysDataIt->second.system)->getRootFolder()->FindByPath(key);
-			if (collectionEntry != nullptr)
-			{
-				sysDataIt->second.needsSave = true;				
-				SystemData* systemViewToUpdate = getSystemToView(sysDataIt->second.system);
-				ViewController::get()->getGameListView(systemViewToUpdate).get()->remove(collectionEntry, false);
-			}
-		}
+		if (!sysDataIt->second.isPopulated)
+			continue;
+
+		FileData* collectionEntry = (sysDataIt->second.system)->getRootFolder()->FindByPath(key);
+		if (collectionEntry == nullptr)
+			continue;
+		
+		sysDataIt->second.needsSave = true;
+
+		SystemData* systemViewToUpdate = getSystemToView(sysDataIt->second.system);
+		if (systemViewToUpdate == nullptr)
+			continue;
+
+		auto view = ViewController::get()->getGameListView(systemViewToUpdate, false);
+		if (view != nullptr)
+			view.get()->remove(collectionEntry);		
+		else
+			delete collectionEntry;		
 	}
 }
 
-// returns whether the current theme is compatible with Automatic or Custom Collections
-bool CollectionSystemManager::isThemeGenericCollectionCompatible(bool genericCustomCollections)
-{
-	std::vector<std::string> cfgSys = getCollectionThemeFolders(genericCustomCollections);
-	for(auto sysIt = cfgSys.cbegin(); sysIt != cfgSys.cend(); sysIt++)
-	{
-		if(!themeFolderExists(*sysIt))
-			return false;
-	}
-	return true;
-}
-
-bool CollectionSystemManager::isThemeCustomCollectionCompatible(std::vector<std::string> stringVector)
-{
-	if (isThemeGenericCollectionCompatible(true))
-		return true;
-
-	// get theme path
-	auto themeSets = ThemeData::getThemeSets();
-	auto set = themeSets.find(Settings::getInstance()->getString("ThemeSet"));
-	if(set != themeSets.cend())
-	{
-		std::string defaultThemeFilePath = set->second.path + "/theme.xml";
-		if (Utils::FileSystem::exists(defaultThemeFilePath))
-		{
-			return true;
-		}
-	}
-
-	for(auto sysIt = stringVector.cbegin(); sysIt != stringVector.cend(); sysIt++)
-	{
-		if(!themeFolderExists(*sysIt))
-			return false;
-	}
-	return true;
-}
-
-std::string CollectionSystemManager::getValidNewCollectionName(std::string inName, int index)
+std::string CollectionSystemManager::getValidNewCollectionName(const std::string& inName, int index)
 {
 	std::string name = inName;
 
@@ -557,131 +660,115 @@ std::string CollectionSystemManager::getValidNewCollectionName(std::string inNam
 	return name;
 }
 
-void CollectionSystemManager::setEditMode(std::string collectionName)
+bool CollectionSystemManager::inInCustomCollection(FileData* file, const std::string& collectionName)
 {
-	if (mCustomCollectionSystemsData.find(collectionName) == mCustomCollectionSystemsData.cend())
-	{
-		LOG(LogError) << "CollectionSystemManager::setEditMode() - Tried to edit a non-existing collection: " << collectionName;
-		return;
-	}
-	mIsEditingCustom = true;
-	mEditingCollection = collectionName;
+	auto data = mCustomCollectionSystemsData.find(collectionName);
+	if (data == mCustomCollectionSystemsData.cend())
+		return false;
 
-	CollectionSystemData* sysData = &(mCustomCollectionSystemsData.at(mEditingCollection));
-	if (!sysData->isPopulated)
-		populateCustomCollection(sysData);
-
-	// if it's bundled, this needs to be the bundle system
-	mEditingCollectionSystemData = sysData;
-
-	char strbuf[512];
-	snprintf(strbuf, 512, _("Editing the '%s' Collection. Add/remove games with Y.").c_str(), Utils::String::toUpper(collectionName).c_str());
-	mWindow->displayNotificationMessage(strbuf, 10000);
+	if (!data->second.isPopulated)
+		populateCustomCollection(&data->second);
+	
+	std::string key = file->getFullPath();
+	FolderData* rootFolder = data->second.system->getRootFolder();
+	FileData* collectionEntry = rootFolder->FindByPath(key);
+	return collectionEntry != nullptr;
 }
 
-void CollectionSystemManager::exitEditMode()
+// Adds or removes a game from a specific collection
+bool CollectionSystemManager::toggleGameInCollection(FileData* file, const std::string& collectionName)
 {
-	char strbuf[512];
-	snprintf(strbuf, 512, _("Finished editing the '%s' Collection.").c_str(), mEditingCollection.c_str());
-	mWindow->displayNotificationMessage(strbuf, 10000);
-	mIsEditingCustom = false;
-	mEditingCollection = "Favorites";
-}
+	if (file->getType() != GAME)
+		return false;
 
-// adds or removes a game from a specific collection
-bool CollectionSystemManager::toggleGameInCollection(FileData* file)
-{
-	if (file->getType() == GAME)
+	bool adding = true;
+
+	std::string name = file->getName();
+	bool isFavoriteCollection = (Utils::String::compareIgnoreCase(collectionName, "favorites") == 0);
+	if (isFavoriteCollection)
 	{
-		GuiInfoPopup* s;
-		bool adding = true;
-		std::string name = file->getName();
-		std::string sysName = mEditingCollection;
-		if (mIsEditingCustom)
+		auto sourceFile = file->getSourceFileData();
+
+		SystemData* sourceSystem = sourceFile->getSystem();
+		sourceSystem->removeFromIndex(sourceFile);
+		
+		std::string value = sourceFile->getMetadata(MetaDataId::Favorite);
+		if (value != "true")
+			sourceFile->setMetadata(MetaDataId::Favorite, "true");
+		else
 		{
-			SystemData* sysData = mEditingCollectionSystemData->system;
-			mEditingCollectionSystemData->needsSave = true;
-			if (!mEditingCollectionSystemData->isPopulated)
-				populateCustomCollection(mEditingCollectionSystemData);
+			adding = false;
+			sourceFile->setMetadata(MetaDataId::Favorite, "false");
+		}
 
-			std::string key = file->getFullPath();
-			FolderData* rootFolder = sysData->getRootFolder();
+		sourceSystem->addToIndex(sourceFile);
+		saveToGamelistRecovery(sourceFile);
+		refreshCollectionSystems(sourceFile);
 
-			FileData* collectionEntry = rootFolder->FindByPath(key);
-			
-			std::string name = sysData->getName();
+		auto view = ViewController::get()->getGameListView(sourceSystem, false);
+		if (view != nullptr && view->hasFileDataEntry(sourceFile))
+			view->onFileChanged(sourceFile, FILE_METADATA_CHANGED);
+	}
+	else
+	{
+		auto it = mCustomCollectionSystemsData.find(collectionName);
+		if (it == mCustomCollectionSystemsData.cend())
+			return false;
 
-			SystemData* systemViewToUpdate = getSystemToView(sysData);
+		CollectionSystemData* collectionSystemData = &it->second;
+		if (!collectionSystemData->isPopulated)
+			populateCustomCollection(collectionSystemData);
+	
+		std::string key = file->getFullPath();
+		SystemData* sysData = collectionSystemData->system;
+		FolderData* rootFolder = sysData->getRootFolder();
+		FileData* collectionEntry = rootFolder->FindByPath(key);
 
-			if (collectionEntry != nullptr) {
-				adding = false;
-				// if we found it, we need to remove it				
-				// remove from index
-				sysData->removeFromIndex(collectionEntry);
-				// remove from bundle index as well, if needed
-				if (systemViewToUpdate != sysData)
-					systemViewToUpdate->removeFromIndex(collectionEntry);
+		SystemData* systemViewToUpdate = getSystemToView(sysData);
+		if (collectionEntry != nullptr)
+		{
+			adding = false;
+			// remove from index
+			sysData->removeFromIndex(collectionEntry);
+			// remove from bundle index as well, if needed
+			if (systemViewToUpdate != sysData)
+				systemViewToUpdate->removeFromIndex(collectionEntry);
 
-				ViewController::get()->getGameListView(systemViewToUpdate).get()->remove(collectionEntry, false);
-			}
+			auto view = ViewController::get()->getGameListView(systemViewToUpdate, false);
+			if (view != nullptr)
+				view.get()->remove(collectionEntry);
 			else
-			{
-				// we didn't find it here, we should add it
-				CollectionFileData* newGame = new CollectionFileData(file, sysData);
-				rootFolder->addChild(newGame);
-				sysData->addToIndex(newGame);
-				ViewController::get()->getGameListView(systemViewToUpdate)->onFileChanged(newGame, FILE_METADATA_CHANGED);
-				ViewController::get()->onFileChanged(systemViewToUpdate->getRootFolder(), FILE_SORTED);
-				// add to bundle index as well, if needed
-				if(systemViewToUpdate != sysData)
-				{
-					systemViewToUpdate->addToIndex(newGame);
-				}
-			}
-			updateCollectionFolderMetadata(sysData);
+				delete collectionEntry;
 		}
 		else
 		{
-			SystemData* sysData = file->getSourceFileData()->getSystem();
-			sysData->removeFromIndex(file);
+			// we didn't find it here, we should add it
+			CollectionFileData* newGame = new CollectionFileData(file->getSourceFileData(), sysData);
+			rootFolder->addChild(newGame);
+			sysData->addToIndex(newGame);
 
-			MetaDataList* md = &file->getSourceFileData()->getMetadata();
+			auto view = ViewController::get()->getGameListView(systemViewToUpdate, false);
+			if (view != nullptr)
+				view->onFileChanged(systemViewToUpdate->getRootFolder(), FILE_SORTED);
 
-			std::string value = md->get("favorite");
-			if (value == "false")
-				md->set("favorite", "true");
-			else
-			{
-				adding = false;
-				md->set("favorite", "false");
-			}
-			sysData->addToIndex(file);
-			saveToGamelistRecovery(file);
-
-			refreshCollectionSystems(file->getSourceFileData());
-
-			SystemData* systemViewToUpdate = getSystemToView(sysData);
-			if (systemViewToUpdate != NULL)
-			{
-				ViewController::get()->onFileChanged(file, FILE_METADATA_CHANGED);
-				ViewController::get()->getGameListView(systemViewToUpdate)->onFileChanged(file, FILE_METADATA_CHANGED);
-			}
-
-			
+			// add to bundle index as well, if needed
+			if (systemViewToUpdate != sysData)
+				systemViewToUpdate->addToIndex(newGame);
 		}
 
-		char trstring[512];
-
-		if (adding)
-			snprintf(trstring, 512, _("Added '%s' to '%s'").c_str(), Utils::String::removeParenthesis(name).c_str(), Utils::String::toUpper(sysName).c_str()); // batocera
-		else
-			snprintf(trstring, 512, _("Removed '%s' from '%s'").c_str(), Utils::String::removeParenthesis(name).c_str(), Utils::String::toUpper(sysName).c_str()); // batocera		  
-
-		mWindow->displayNotificationMessage(trstring, 4000);
-
-		return true;
+		updateCollectionFolderMetadata(sysData);
+		collectionSystemData->needsSave = true;
 	}
-	return false;
+
+	std::string trstring;
+
+	if (adding)
+		trstring = Utils::String::format(_("Added '%s' to '%s'").c_str(), Utils::String::removeParenthesis(name).c_str(), Utils::String::toUpper(collectionName).c_str()); 
+	else
+		trstring = Utils::String::format(_("Removed '%s' from '%s'").c_str(), Utils::String::removeParenthesis(name).c_str(), Utils::String::toUpper(collectionName).c_str()); 		  
+
+	mWindow->displayNotificationMessage(trstring, 4000);
+	return true;
 }
 
 SystemData* CollectionSystemManager::getSystemToView(SystemData* sys)
@@ -691,12 +778,12 @@ SystemData* CollectionSystemManager::getSystemToView(SystemData* sys)
 
 	FolderData* bundleRootFolder = mCustomCollectionsBundle->getRootFolder();
 
-	// is the rootFolder bundled in the "My Collections" system?
 	bool sysFoundInBundle = bundleRootFolder->FindByPath(rootFolder->getKey()) != nullptr;
 	if (sysFoundInBundle && sys->isCollection())
-	{
 		systemToView = mCustomCollectionsBundle;
-	}
+	else if (sys->isGroupChildSystem())
+		systemToView = sys->getParentGroupSystem();
+
 	return systemToView;
 }
 
@@ -704,14 +791,9 @@ SystemData* CollectionSystemManager::getSystemToView(SystemData* sys)
 // loads Automatic Collection systems (All, Favorites, Last Played)
 void CollectionSystemManager::initAutoCollectionSystems()
 {
-	for(std::map<std::string, CollectionSystemDecl>::const_iterator it = mCollectionSystemDeclsIndex.cbegin() ; it != mCollectionSystemDeclsIndex.cend() ; it++ )
-	{
-		CollectionSystemDecl sysDecl = it->second;
-		if (!sysDecl.isCustom)
-		{
-			createNewCollectionEntry(sysDecl.name, sysDecl);
-		}
-	}
+	for (auto item : mCollectionSystemDeclsIndex)
+		if (!item.second.isCustom)
+			createNewCollectionEntry(item.second.name, item.second);
 }
 
 // this may come in handy if at any point in time in the future we want to
@@ -726,119 +808,156 @@ void CollectionSystemManager::updateCollectionFolderMetadata(SystemData* sys)
 	std::string releasedate = "N/A";
 	std::string developer = _("None");
 	std::string genre = _("None");
-	std::string video = "";
-	std::string thumbnail = "";
-	std::string image = "";
+	std::string video;
+	std::string thumbnail;
+	std::string image;
+	std::string marquee;
 
 	auto games = rootFolder->getChildren();
+	char trstring[1024];
 
-	if(games.size() > 0)
+	if (games.size() > 0)
 	{
 		std::string games_list = "";
 		int games_counter = 0;
-		for(auto iter = games.cbegin(); iter != games.cend(); ++iter)
+		for (auto iter = games.cbegin(); iter != games.cend(); ++iter)
 		{
 			games_counter++;
+			if (games_counter == 5)
+				break;
+
 			FileData* file = *iter;
 
-			std::string new_rating = file->getMetadata().get("rating");
-			std::string new_releasedate = file->getMetadata().get("releasedate");
-			std::string new_developer = file->getMetadata().get("developer");
-			std::string new_genre = file->getMetadata().get("genre");
-			std::string new_players = file->getMetadata().get("players");
+			std::string new_rating = file->getMetadata(MetaDataId::Rating);
+			std::string new_releasedate = file->getMetadata(MetaDataId::ReleaseDate);
+			std::string new_developer = file->getMetadata(MetaDataId::Developer);
+			std::string new_genre = file->getMetadata(MetaDataId::Genre);
+			std::string new_players = file->getMetadata(MetaDataId::Players);
 
 			rating = (new_rating > rating ? (new_rating != "" ? new_rating : rating) : rating);
 			players = (new_players > players ? (new_players != "" ? new_players : players) : players);
 			releasedate = (new_releasedate < releasedate ? (new_releasedate != "" ? new_releasedate : releasedate) : releasedate);
+			// TRANSLATION: number of developpers / various developpers
 			developer = (developer == _("None") ? new_developer : (new_developer != developer ? _("Various") : new_developer));
 			genre = (genre == _("None") ? new_genre : (new_genre != genre ? _("Various") : new_genre));
 
-			switch(games_counter)
+			switch (games_counter)
 			{
-				case 2:
-				case 3:
-					games_list += ", ";
-				case 1:
-					games_list += "'" + file->getName() + "'";
-					break;
-				case 4:
-					games_list += " " + _("among other titles.");
-			}
+			case 2:
+			case 3:
+			case 4:
+				games_list += "\n";
+			case 1:
+				games_list += "- " + file->getName();
+				break;
+			}			
 		}
 
-		desc = _("This collection contains") + " " + std::to_string(games_counter) + " " + _("games, including") + " " + games_list;
+		games_list = "\n" + games_list;
+		games_counter = games.size();
+
+		snprintf(trstring, 1024, es_ngettext(
+			"This collection contains %i game: %s",
+			"This collection contains %i games, including: %s", games_counter), games_counter, games_list.c_str());
+
+		desc = trstring;
 
 		FileData* randomGame = sys->getRandomGame();
-		if (randomGame != nullptr)
-		{
+		if (randomGame != nullptr) { 
 			video = randomGame->getVideoPath();
 			thumbnail = randomGame->getThumbnailPath();
 			image = randomGame->getImagePath();
+			marquee = randomGame->getMarqueePath();
+		}
+	}
+	
+	rootFolder->setMetadata(MetaDataId::Desc, desc);
+	rootFolder->setMetadata(MetaDataId::Rating, rating);
+	rootFolder->setMetadata(MetaDataId::Players, players);
+	rootFolder->setMetadata(MetaDataId::Genre, genre);
+	rootFolder->setMetadata(MetaDataId::ReleaseDate, releasedate);
+	rootFolder->setMetadata(MetaDataId::Developer, developer);
+	rootFolder->setMetadata(MetaDataId::Video, video);
+	rootFolder->setMetadata(MetaDataId::Thumbnail, thumbnail);
+	rootFolder->setMetadata(MetaDataId::Image, image);
+	rootFolder->setMetadata(MetaDataId::Marquee, marquee);
+	rootFolder->setMetadata(MetaDataId::Wheel, marquee);
+	rootFolder->setMetadata(MetaDataId::KidGame, "false");
+	rootFolder->setMetadata(MetaDataId::Hidden, "false");
+	rootFolder->setMetadata(MetaDataId::Favorite, "false");
+
+	auto theme = sys->getTheme();
+	if (theme)
+	{
+		const ThemeData::ThemeElement* logoElem = theme->getElement("system", "logo", "image");
+		if (logoElem && logoElem->has("path"))
+		{
+			std::string path = logoElem->get<std::string>("path");
+			rootFolder->setMetadata(MetaDataId::Marquee, path);
+			rootFolder->setMetadata(MetaDataId::Wheel, path);		
 		}
 	}
 
-
-	rootFolder->getMetadata().set("desc", desc);
-	rootFolder->getMetadata().set("rating", rating);
-	rootFolder->getMetadata().set("players", players);
-	rootFolder->getMetadata().set("genre", genre);
-	rootFolder->getMetadata().set("releasedate", releasedate);
-	rootFolder->getMetadata().set("developer", developer);
-	rootFolder->getMetadata().set("video", video);
-	rootFolder->getMetadata().set("thumbnail", thumbnail);
-	rootFolder->getMetadata().set("image", image);
+	rootFolder->getMetadata().resetChangedFlag();
 }
 
 void CollectionSystemManager::initCustomCollectionSystems()
 {
-	std::vector<std::string> systems = getCollectionsFromConfigFolder();
-	for (auto nameIt = systems.cbegin(); nameIt != systems.cend(); nameIt++)
-	{
-		addNewCustomCollection(*nameIt);
-	}
+	for (auto name : getCollectionsFromConfigFolder())
+		addNewCustomCollection(name, false);
+}
+
+SystemData* CollectionSystemManager::getArcadeCollection()
+{
+	CollectionSystemData* allSysData = &mAutoCollectionSystemsData["arcade"];
+	if (!allSysData->isPopulated)
+		populateAutoCollection(allSysData);
+
+	return allSysData->system;
 }
 
 SystemData* CollectionSystemManager::getAllGamesCollection()
 {
-	auto allIt = mAutoCollectionSystemsData.find("all");
-	if (allIt == mAutoCollectionSystemsData.end() || allIt->second.system == nullptr)
-		return nullptr;
-	CollectionSystemData* allSysData = &allIt->second;
+	CollectionSystemData* allSysData = &mAutoCollectionSystemsData["all"];
 	if (!allSysData->isPopulated)
-	{
 		populateAutoCollection(allSysData);
-	}
+
 	return allSysData->system;
 }
 
-SystemData* CollectionSystemManager::addNewCustomCollection(std::string name)
+SystemData* CollectionSystemManager::addNewCustomCollection(const std::string& name, bool needSave)
 {
 	CollectionSystemDecl decl = mCollectionSystemDeclsIndex[myCollectionsName];
 	decl.themeFolder = name;
 	decl.name = name;
-	decl.longName = name;
-	return createNewCollectionEntry(name, decl);
+	decl.longName = name;	
+	return createNewCollectionEntry(name, decl, true, needSave);
 }
 
 // creates a new, empty Collection system, based on the name and declaration
-SystemData* CollectionSystemManager::createNewCollectionEntry(std::string name, CollectionSystemDecl sysDecl, bool index)
-{
+SystemData* CollectionSystemManager::createNewCollectionEntry(const std::string& name, CollectionSystemDecl sysDecl, bool index, bool needSave)
+{	
 	SystemMetadata md;
 	md.name = name;
 	md.fullName = sysDecl.longName;
 	md.themeFolder = sysDecl.themeFolder;
-	md.manufacturer = "Collections";
-	md.hardwareType = sysDecl.isCustom ? "custom collection" : "auto collection";
+	//md.manufacturer = "Collections";
+	md.manufacturer = md.hardwareType = sysDecl.isCustom ? "Custom collections" : "Collections";
 	md.releaseYear = 0;
+	
+	// we parse the auto collection settings list
+	std::vector<std::string> selected = Utils::String::split(Settings::getInstance()->getString(sysDecl.isCustom ? "CollectionSystemsCustom" : "CollectionSystemsAuto"), ',', true);
+	bool loadThemeIfEnabled = (name == myCollectionsName || (std::find(selected.cbegin(), selected.cend(), name) != selected.cend()));
 
-	SystemData* newSys = new SystemData(md, mCollectionEnvData, true);
-
+	SystemData* newSys = new SystemData(md, mCollectionEnvData, NULL, true, false, loadThemeIfEnabled); 
+		
 	CollectionSystemData newCollectionData;
 	newCollectionData.system = newSys;
 	newCollectionData.decl = sysDecl;
 	newCollectionData.isEnabled = false;
 	newCollectionData.isPopulated = false;
 	newCollectionData.needsSave = false;
+	newCollectionData.filteredIndex = nullptr;
 
 	if (index)
 	{
@@ -848,6 +967,12 @@ SystemData* CollectionSystemManager::createNewCollectionEntry(std::string name, 
 		}
 		else
 		{
+			std::string indexPath = getFilteredCollectionPath(name);
+			if (Utils::FileSystem::exists(indexPath))
+				newCollectionData.filteredIndex = new CollectionFilter();
+			else
+				newCollectionData.needsSave = needSave;
+
 			mCustomCollectionSystemsData[name] = newCollectionData;
 		}
 	}
@@ -861,150 +986,117 @@ void CollectionSystemManager::populateAutoCollection(CollectionSystemData* sysDa
 	SystemData* newSys = sysData->system;
 	CollectionSystemDecl sysDecl = sysData->decl;
 	FolderData* rootFolder = newSys->getRootFolder();
-	
-	for(auto sysIt = SystemData::sSystemVector.cbegin(); sysIt != SystemData::sSystemVector.cend(); sysIt++)
+
+	bool hiddenSystemsShowGames = Settings::HiddenSystemsShowGames();
+	auto hiddenSystems = Utils::String::split(Settings::getInstance()->getString("HiddenSystems"), ';');
+
+	for (auto& system : SystemData::sSystemVector)
 	{
-		std::vector<PlatformIds::PlatformId> platforms = (*sysIt)->getPlatformIds();
-		bool isArcade = std::find(platforms.begin(), platforms.end(), PlatformIds::ARCADE) != platforms.end();
-
 		// we won't iterate all collections
-		if ((*sysIt)->isGameSystem() && !(*sysIt)->isCollection()) 
+		if (!system->isGameSystem() || system->isCollection())
+			continue;
+
+		if (!hiddenSystemsShowGames && std::find(hiddenSystems.cbegin(), hiddenSystems.cend(), system->getName()) != hiddenSystems.cend())
+			continue;
+
+		if (system->hasPlatformId(PlatformIds::PLATFORM_IGNORE) || system->hasPlatformId(PlatformIds::IMAGEVIEWER))
+			continue;
+
+		bool isArcade = system->hasPlatformId(PlatformIds::ARCADE);
+
+		std::vector<std::string> hiddenExts;
+		for (auto ext : Utils::String::split(Settings::getInstance()->getString(system->getName() + ".HiddenExt"), ';'))
+			hiddenExts.push_back("." + Utils::String::toLower(ext));
+
+		std::vector<FileData*> files = system->getRootFolder()->getFilesRecursive(GAME);
+		for (auto& game : files)
 		{
-			std::vector<FileData*> files = (*sysIt)->getRootFolder()->getFilesRecursive(GAME);
-			for(auto gameIt = files.cbegin(); gameIt != files.cend(); gameIt++)
+			if (system->isGroupSystem() && game->getSystem() != system)
+				continue;
+
+			bool include = includeFileInAutoCollections(game);
+			if (!include)
+				continue;
+
+			if (hiddenExts.size() > 0 && game->getType() == GAME)
 			{
-				std::string systemarcadename;
+				std::string extlow = Utils::String::toLower(Utils::FileSystem::getExtension(game->getFileName()));
+				if (std::find(hiddenExts.cbegin(), hiddenExts.cend(), extlow) != hiddenExts.cend())
+					continue;
+			}
 
-				bool include = includeFileInAutoCollections((*gameIt));
-				switch(sysDecl.type) 
+			switch (sysDecl.type)
+			{
+			case AUTO_ALL_GAMES:
+				break;
+			case AUTO_VERTICALARCADE:
+				include = game->isVerticalArcadeGame();
+				break;
+			case AUTO_LIGHTGUN:
+				include = game->isLightGunGame();
+				break;
+			case AUTO_WHEEL:
+				include = game->isWheelGame();
+				break;
+			case AUTO_TRACKBALL:
+				include = game->isTrackballGame();
+				break;
+			case AUTO_SPINNER:
+				include = game->isSpinnerGame();
+				break;
+			case AUTO_RETROACHIEVEMENTS:
+				include = game->hasCheevos();
+				break;
+			case AUTO_LAST_PLAYED:
+				include = game->getMetadata(MetaDataId::PlayCount) > "0";
+				break;
+			case AUTO_NEVER_PLAYED:
+				include = !(game->getMetadata(MetaDataId::PlayCount) > "0");
+				break;
+			case AUTO_FAVORITES:
+				// we may still want to add files we don't want in auto collections in "favorites"
+				include = game->getFavorite();
+				break;
+			case AUTO_ARCADE:
+				include = isArcade;
+				break;
+			case AUTO_AT2PLAYERS: 
+			case AUTO_AT4PLAYERS:
+			{
+				std::string players = game->getMetadata(MetaDataId::Players);
+				if (players.empty())
+					include = false;
+				else
 				{
-					case AUTO_LAST_PLAYED:
-						include = include && (*gameIt)->getMetadata().get("playcount") > "0";
-						break;
-					case AUTO_NEVER_PLAYED:
-						include = include && !((*gameIt)->getMetadata("playcount") > "0");
-						break;
-					case AUTO_FAVORITES:
-						// we may still want to add files we don't want in auto collections in "favorites"
-						include = (*gameIt)->getMetadata().get("favorite") == "true";
-						break;
-					case AUTO_ARCADE:
-						include = include && isArcade;
-						break;
-					case CPS1_COLLECTION:
-						systemarcadename = "cps1";
-						break;
-					case CPS2_COLLECTION:
-						systemarcadename = "cps2";
-						break;
-					case CPS3_COLLECTION:
-						systemarcadename = "cps3";
-						break;
-					case CAVE_COLLECTION:
-						systemarcadename = "cave";
-						break;
-					case NEOGEO_COLLECTION:
-						systemarcadename = "neogeo";
-						break;
-					case SEGA_COLLECTION:
-						systemarcadename = "sega";
-						break;
-					case IREM_COLLECTION:
-						systemarcadename = "irem";
-						break;
-					case MIDWAY_COLLECTION:
-						systemarcadename = "midway";
-						break;
-					case CAPCOM_COLLECTION:
-						systemarcadename = "capcom";
-						break;
-					case TECMO_COLLECTION:
-						systemarcadename = "techmo";
-						break;
-					case SNK_COLLECTION:
-						systemarcadename = "snk";
-						break;
-					case NAMCO_COLLECTION:
-						systemarcadename = "namco";
-						break;
-					case TAITO_COLLECTION:
-						systemarcadename = "taito";
-						break;
-					case KONAMI_COLLECTION:
-						systemarcadename = "konami";
-						break;
-					case JALECO_COLLECTION:
-						systemarcadename = "jaleco";
-						break;
-					case ATARI_COLLECTION:
-						systemarcadename = "atari";
-						break;
-					case NINTENDO_COLLECTION:
-						systemarcadename = "nintendo";
-						break;
-					case SAMMY_COLLECTION:
-						systemarcadename = "sammy";
-						break;
-					case ACCLAIM_COLLECTION:
-						systemarcadename = "acclaim";
-						break;
-					case PSIKYO_COLLECTION:
-						systemarcadename = "psikyo";
-						break;
-					case KANEKO_COLLECTION:
-						systemarcadename = "kaneko";
-						break;
-					case COLECO_COLLECTION:
-						systemarcadename = "coleco";
-						break;
-					case ATLUS_COLLECTION:
-						systemarcadename = "atlus";
-						break;
-					case BANPRESTO_COLLECTION:
-						systemarcadename = "banpresto";
-						break;
+					auto range = game->parsePlayersRange();
 
-					case AUTO_AT2PLAYERS:
-					case AUTO_AT4PLAYERS:
-					{
-						std::string players = (*gameIt)->getMetadata("players");
-						if (players.empty())
-							include = false;
-						else
-						{
-							int min = -1;
+					int val = (sysDecl.type == AUTO_AT2PLAYERS ? 2 : 4);
+					include = range.first <= 0 ? (val == range.second) : (range.first <= val && val <= range.second);
+				}
+			}
+			break;
 
-							auto split = players.rfind("+");
-							if (split != std::string::npos)
-								players = Utils::String::replace(players, "+", "-999");
-
-							split = players.rfind("-");
-							if (split != std::string::npos)
-							{
-								min = atoi(players.substr(0, split).c_str());
-								players = players.substr(split + 1);
-							}
-
-							int max = atoi(players.c_str());
-							int val = (sysDecl.type == AUTO_AT2PLAYERS ? 2 : 4);
-							include = min <= 0 ? (val == max) : (min <= val && val <= max);
-						}
-					}
-					break;
+			default:
+				if (!sysDecl.isCustom && !sysDecl.displayIfEmpty)
+				{
+					if (sysDecl.isGenreCollection())
+						include = Genres::genreExists(&game->getMetadata(), ((int)sysDecl.type) - 10000);
+					else if (sysDecl.isArcadeSubSystem())
+						include = isArcade && game->getMetadata(MetaDataId::ArcadeSystemName) == sysDecl.themeFolder;
 				}
 
-				if (!systemarcadename.empty())
-					include = isArcade && (*gameIt)->getMetadata("arcadesystemname") == systemarcadename;
+				break;
+			}
 
-				if (include) 
-				{
-					CollectionFileData* newGame = new CollectionFileData(*gameIt, newSys);
-					rootFolder->addChild(newGame);
-					newSys->addToIndex(newGame);
-				}
+			if (include)
+			{
+				CollectionFileData* newGame = new CollectionFileData(game, newSys);
+				rootFolder->addChild(newGame);
+				newSys->addToIndex(newGame);
 			}
 		}
 	}
+
 	if (sysDecl.type == AUTO_LAST_PLAYED)
 	{
 		sortLastPlayed(newSys);
@@ -1012,6 +1104,7 @@ void CollectionSystemManager::populateAutoCollection(CollectionSystemData* sysDa
 	}
 
 	sysData->isPopulated = true;
+	updateCollectionFolderMetadata(newSys);
 }
 
 // populates a Custom Collection System
@@ -1020,6 +1113,43 @@ void CollectionSystemManager::populateCustomCollection(CollectionSystemData* sys
 	SystemData* newSys = sysData->system;
 	sysData->isPopulated = true;
 	CollectionSystemDecl sysDecl = sysData->decl;
+
+	auto hiddenSystems = Utils::String::split(Settings::getInstance()->getString("HiddenSystems"), ';');
+	auto hiddenSystemsShowGames = Settings::HiddenSystemsShowGames();
+	
+	if (sysData->filteredIndex != nullptr)
+	{
+		sysData->filteredIndex->resetIndex();
+
+		FolderData* rootFolder = newSys->getRootFolder();
+		rootFolder->clear();
+
+		std::string indexPath = getFilteredCollectionPath(newSys->getName());
+		if (sysData->filteredIndex->load(indexPath))
+		{
+			FolderData* folder = getAllGamesCollection()->getRootFolder();
+
+			std::vector<FileData*> games = folder->getFilesRecursive(GAME);
+			for (auto game : games)
+			{
+				if (sysData->filteredIndex->isSystemSelected(game->getSystemName()))
+					sysData->filteredIndex->addToIndex(game);
+
+				if (sysData->filteredIndex->showFile(game))
+				{
+					if (!hiddenSystemsShowGames && std::find(hiddenSystems.cbegin(), hiddenSystems.cend(), game->getSystemName()) != hiddenSystems.cend())
+						continue;
+
+					CollectionFileData* newGame = new CollectionFileData(game, newSys);
+					rootFolder->addChild(newGame);
+				}
+			}
+		}
+
+		updateCollectionFolderMetadata(newSys);
+		return;
+	}
+
 	std::string path = getCustomCollectionConfigPath(newSys->getName());
 
 	if(!Utils::FileSystem::exists(path))
@@ -1030,7 +1160,7 @@ void CollectionSystemManager::populateCustomCollection(CollectionSystemData* sys
 	LOG(LogInfo) << "Loading custom collection config file at " << path;
 
 	FolderData* rootFolder = newSys->getRootFolder();
-	
+
 	// get Configuration for this Custom System
 	std::ifstream input(path);
 
@@ -1038,27 +1168,36 @@ void CollectionSystemManager::populateCustomCollection(CollectionSystemData* sys
 
 	std::unordered_map<std::string, FileData*> map;
 
-	if (pMap == nullptr)
-	{		
+	if (pMap == nullptr && folder != nullptr)
+	{
 		folder->createChildrenByFilenameMap(map);
 		pMap = &map;
 	}
 
+	std::string relativeTo = Paths::getRootPath();
+
 	// iterate list of files in config file
 	for(std::string gameKey; getline(input, gameKey); )
 	{
-		gameKey = Utils::FileSystem::resolveRelativePath(gameKey, "portnawak", true);
+		if (gameKey.empty() || gameKey[0] == '0' || gameKey[0] == '#')
+			continue;
+
+		// if item is portable relative to homepath
+		gameKey = Utils::FileSystem::resolveRelativePath(Utils::String::trim(gameKey), relativeTo, true);
 
 		std::unordered_map<std::string, FileData*>::const_iterator it = pMap->find(gameKey);
 		if (it != pMap->cend())
 		{
+			if (std::find(hiddenSystems.cbegin(), hiddenSystems.cend(), it->second->getName()) != hiddenSystems.cend())
+				continue;
+
 			CollectionFileData* newGame = new CollectionFileData(it->second, newSys);
 			rootFolder->addChild(newGame);
 			newSys->addToIndex(newGame);
 		}
 		else
 		{
-			LOG(LogInfo) << "CollectionSystemManager::populateCustomCollection() - Couldn't find game referenced at '" << gameKey << "' for system config '" << path << "'";
+			LOG(LogInfo) << "Couldn't find game referenced at '" << gameKey << "' for system config '" << path << "'";
 		}
 	}
 	updateCollectionFolderMetadata(newSys);
@@ -1071,23 +1210,21 @@ void CollectionSystemManager::removeCollectionsFromDisplayedSystems()
 	for(auto sysIt = SystemData::sSystemVector.cbegin(); sysIt != SystemData::sSystemVector.cend(); )
 	{
 		if ((*sysIt)->isCollection())
-		{
 			sysIt = SystemData::sSystemVector.erase(sysIt);
-		}
 		else
-		{
 			sysIt++;
-		}
 	}
+
+	if (mCustomCollectionsBundle == nullptr)
+		return;
 
 	// remove all custom collections in bundle
 	// this should not delete the objects from memory!
 	FolderData* customRoot = mCustomCollectionsBundle->getRootFolder();
 	std::vector<FileData*> mChildren = customRoot->getChildren();
 	for(auto it = mChildren.cbegin(); it != mChildren.cend(); it++)
-	{
 		customRoot->removeChild(*it);
-	}
+
 	// clear index
 	mCustomCollectionsBundle->resetIndex();
 	// remove view so it's re-created as needed
@@ -1096,10 +1233,8 @@ void CollectionSystemManager::removeCollectionsFromDisplayedSystems()
 
 void CollectionSystemManager::addEnabledCollectionsToDisplayedSystems(std::map<std::string, CollectionSystemData>* colSystemData, std::unordered_map<std::string, FileData*>* pMap)
 {
-	// add auto enabled ones
-	if (Utils::Async::isCanRunAsync())
+	if (Settings::getInstance()->getBool("ThreadedLoading"))
 	{
-		LOG(LogInfo) << "CollectionSystemManager::addEnabledCollectionsToDisplayedSystems() - Collection threaded loading";
 		std::vector<CollectionSystemData*> collectionsToPopulate;
 		for (auto it = colSystemData->begin(); it != colSystemData->end(); it++)
 			if (it->second.isEnabled && !it->second.isPopulated)
@@ -1109,7 +1244,7 @@ void CollectionSystemManager::addEnabledCollectionsToDisplayedSystems(std::map<s
 		{
 			getAllGamesCollection();
 
-			Utils::ThreadPool pool;
+			Utils::ThreadPool pool("addEnabledCollectionsToDisplayedSystems", -(int)(std::min(collectionsToPopulate.size(), (size_t)4)));
 
 			for (auto collection : collectionsToPopulate)
 			{
@@ -1122,26 +1257,44 @@ void CollectionSystemManager::addEnabledCollectionsToDisplayedSystems(std::map<s
 			pool.wait();
 		}
 	}
+
 	// add auto enabled ones
-	for(std::map<std::string, CollectionSystemData>::iterator it = colSystemData->begin() ; it != colSystemData->end() ; it++ )
+	for (auto it = colSystemData->begin(); it != colSystemData->end(); it++)
 	{
-		if(!it->second.isEnabled)
+		if (!it->second.isEnabled)
 			continue;
+
+		if (it->second.system->getTheme() == nullptr)
+			it->second.system->loadTheme();
 
 		// check if populated, otherwise populate
 		if (!it->second.isPopulated)
 		{
-			if(it->second.decl.isCustom)
-			{
+			if (it->second.decl.isCustom)
 				populateCustomCollection(&(it->second), pMap);
-			}
 			else
-			{
 				populateAutoCollection(&(it->second));
+		}
+
+		bool groupableCollection = it->second.decl.isCustom;
+
+		// For Genre & Arcade auto-collections without theme Folder : Check if system logo exist. If not : allow CustomCollections Bundle
+		if (!it->second.decl.isCustom && !themeFolderExists(it->first) && (it->second.decl.isGenreCollection() || it->second.decl.isArcadeSubSystem()))
+		{
+			if (it->second.system != nullptr && it->second.system->getTheme() != nullptr)
+			{
+				auto theme = it->second.system->getTheme();
+				const ThemeData::ThemeElement* logoElem = theme->getElement("system", "logo", "image");
+				if (logoElem == nullptr || !logoElem->has("path") || theme->getSystemThemeFolder() == "default")
+					groupableCollection = true;
 			}
 		}
+
+		auto useCustomCollectionsSystemEx = Settings::getInstance()->getString("UseCustomCollectionsSystemEx");
+		bool addToSystemVector = useCustomCollectionsSystemEx == "false" || (useCustomCollectionsSystemEx != "true" && themeFolderExists(it->first));
+
 		// check if it has its own view
-		if(!it->second.decl.isCustom || themeFolderExists(it->first) || !Settings::getInstance()->getBool("UseCustomCollectionsSystem"))
+		if (!groupableCollection || addToSystemVector) // themeFolderExists(it->first) || !Settings::getInstance()->getBool("UseCustomCollectionsSystem"))
 		{
 			if (it->second.decl.displayIfEmpty || it->second.system->getRootFolder()->getChildren().size() > 0)
 			{
@@ -1155,7 +1308,10 @@ void CollectionSystemManager::addEnabledCollectionsToDisplayedSystems(std::map<s
 		{
 			FileData* newSysRootFolder = it->second.system->getRootFolder();
 			mCustomCollectionsBundle->getRootFolder()->addChild(newSysRootFolder);
-			mCustomCollectionsBundle->getIndex(true)->importIndex(it->second.system->getIndex(true));
+
+			auto idx = it->second.system->getIndex(false);
+			if (idx != nullptr)
+				mCustomCollectionsBundle->getIndex(true)->importIndex(idx);
 		}
 	}
 }
@@ -1164,7 +1320,7 @@ void CollectionSystemManager::addEnabledCollectionsToDisplayedSystems(std::map<s
 std::vector<std::string> CollectionSystemManager::getSystemsFromConfig()
 {
 	std::vector<std::string> systems;
-	std::string path = SystemData::getConfigPath(false);
+	std::string path = SystemData::getConfigPath();
 
 	if(!Utils::FileSystem::exists(path))
 	{
@@ -1172,7 +1328,7 @@ std::vector<std::string> CollectionSystemManager::getSystemsFromConfig()
 	}
 
 	pugi::xml_document doc;
-	pugi::xml_parse_result res = doc.load_file(path.c_str());
+	pugi::xml_parse_result res = doc.load_file(WINSTRINGW(path).c_str());
 
 	if(!res)
 	{
@@ -1198,15 +1354,15 @@ std::vector<std::string> CollectionSystemManager::getSystemsFromConfig()
 }
 
 // gets all folders from the current theme path
-std::vector<std::string> CollectionSystemManager::getSystemsFromTheme()
-{
+void CollectionSystemManager::updateSystemsFromTheme()
+{	
 	std::vector<std::string> systems;
 
 	auto themeSets = ThemeData::getThemeSets();
-	if(themeSets.empty())
+	if (themeSets.empty())
 	{
-		// no theme sets available
-		return systems;
+		mSystemsFromTheme = systems;
+		return;
 	}
 
 	std::map<std::string, ThemeSet>::const_iterator set = themeSets.find(Settings::getInstance()->getString("ThemeSet"));
@@ -1218,28 +1374,36 @@ std::vector<std::string> CollectionSystemManager::getSystemsFromTheme()
 	}
 
 	std::string themePath = set->second.path;
-
 	if (Utils::FileSystem::exists(themePath))
-	{
-		Utils::FileSystem::stringList dirContent = Utils::FileSystem::getDirContent(themePath);
-
-		for (Utils::FileSystem::stringList::const_iterator it = dirContent.cbegin(); it != dirContent.cend(); ++it)
+	{		
+		// Read supported custom collections names from 'collections.info' file
+		if (Utils::FileSystem::exists(themePath + "/collections.info"))
 		{
-			if (Utils::FileSystem::isDirectory(*it))
+			for (auto line : Utils::FileSystem::readAllLines(themePath + "/collections.info"))
 			{
-				//... here you have a directory
-				std::string folder = *it;
-				folder = folder.substr(themePath.size()+1);
+				if (line.empty() || line.find("#") == 0 || line.find(";") == 0 || line.find("/") == 0)
+					continue;
 
-				if(Utils::FileSystem::exists(set->second.getThemePath(folder)))
-				{
-					systems.push_back(folder);
-				}
+				systems.push_back(line);
 			}
 		}
+
+		auto dirContent = Utils::FileSystem::getDirContent(themePath);	
+		for (auto file : dirContent)
+		{
+			if (!Utils::FileSystem::isDirectory(file))
+				continue;
+
+			//... here you have a directory
+			std::string folder = Utils::FileSystem::getFileName(file);				
+			if (Utils::FileSystem::exists(set->second.getThemePath(folder)))
+				systems.push_back(folder);						
+		}
+
+		std::sort(systems.begin(), systems.end());
 	}
-	std::sort(systems.begin(), systems.end());
-	return systems;
+	
+	mSystemsFromTheme = systems;
 }
 
 // returns the unused folders from current theme path
@@ -1248,7 +1412,7 @@ std::vector<std::string> CollectionSystemManager::getUnusedSystemsFromTheme()
 	// get used systems in es_systems.cfg
 	std::vector<std::string> systemsInUse = getSystemsFromConfig();
 	// get available folders in theme
-	std::vector<std::string> themeSys = getSystemsFromTheme();
+	std::vector<std::string> themeSys = mSystemsFromTheme;
 	// get folders assigned to custom collections
 	std::vector<std::string> autoSys = getCollectionThemeFolders(false);
 	// get folder assigned to custom collections
@@ -1296,10 +1460,13 @@ std::vector<std::string> CollectionSystemManager::getCollectionsFromConfigFolder
 					filename = filename.substr(7, filename.size()-11);
 					systems.push_back(filename);
 				}
-				else
+				else if (Utils::FileSystem::getExtension(filename) ==  ".xcc")
 				{
-					LOG(LogInfo) << "CollectionSystemManager::getCollectionsFromConfigFolder() - Found non-collection config file in collections folder: " << filename;
+					filename = Utils::FileSystem::getStem(filename);
+					systems.push_back(filename);
 				}
+				else
+					LOG(LogInfo) << "Found non-collection config file in collections folder: " << filename;				
 			}
 		}
 	}
@@ -1310,14 +1477,11 @@ std::vector<std::string> CollectionSystemManager::getCollectionsFromConfigFolder
 std::vector<std::string> CollectionSystemManager::getCollectionThemeFolders(bool custom)
 {
 	std::vector<std::string> systems;
-	for(std::map<std::string, CollectionSystemDecl>::const_iterator it = mCollectionSystemDeclsIndex.cbegin() ; it != mCollectionSystemDeclsIndex.cend() ; it++ )
-	{
-		CollectionSystemDecl sysDecl = it->second;
-		if (sysDecl.isCustom == custom)
-		{
-			systems.push_back(sysDecl.themeFolder);
-		}
-	}
+
+	for (auto& item : mCollectionSystemDeclsIndex)
+		if (item.second.isCustom == custom)
+			systems.push_back(item.second.themeFolder);
+
 	return systems;
 }
 
@@ -1325,18 +1489,17 @@ std::vector<std::string> CollectionSystemManager::getCollectionThemeFolders(bool
 std::vector<std::string> CollectionSystemManager::getUserCollectionThemeFolders()
 {
 	std::vector<std::string> systems;
-	for(std::map<std::string, CollectionSystemData>::const_iterator it = mCustomCollectionSystemsData.cbegin() ; it != mCustomCollectionSystemsData.cend() ; it++ )
-	{
-		systems.push_back(it->second.decl.themeFolder);
-	}
+
+	for(auto& item : mCustomCollectionSystemsData)
+		systems.push_back(item.second.decl.themeFolder);
+
 	return systems;
 }
 
 // returns whether a specific folder exists in the theme
-bool CollectionSystemManager::themeFolderExists(std::string folder)
+bool CollectionSystemManager::themeFolderExists(const std::string& folder)
 {
-	std::vector<std::string> themeSys = getSystemsFromTheme();
-	return std::find(themeSys.cbegin(), themeSys.cend(), folder) != themeSys.cend();
+	return std::find(mSystemsFromTheme.cbegin(), mSystemsFromTheme.cend(), folder) != mSystemsFromTheme.cend();
 }
 
 bool CollectionSystemManager::includeFileInAutoCollections(FileData* file)
@@ -1345,23 +1508,132 @@ bool CollectionSystemManager::includeFileInAutoCollections(FileData* file)
 	// if/when there are more in the future, maybe this can be a more complex method, with a proper list
 	// but for now a simple string comparison is more performant
 	if (file->getName() != "kodi" && file->getSystem()->isGameSystem() && !file->getSystem()->hasPlatformId(PlatformIds::PLATFORM_IGNORE))
-	        return true;
+		return true;
+
 	return false;
 }
 
-std::string getCustomCollectionConfigPath(std::string collectionName)
+std::string getFilteredCollectionPath(const std::string& collectionName)
+{
+	return getCollectionsFolder() + "/" + collectionName + ".xcc";
+}
+
+std::string getCustomCollectionConfigPath(const std::string& collectionName)
 {
 	return getCollectionsFolder() + "/custom-" + collectionName + ".cfg";
 }
 
 std::string getCollectionsFolder()
 {
-	return Utils::FileSystem::getGenericPath(Utils::FileSystem::getHomePath() + "/.emulationstation/collections");
+	return Utils::FileSystem::getGenericPath(Paths::getUserEmulationStationPath() + "/collections");
 }
 
-bool systemSort(SystemData* sys1, SystemData* sys2)
+bool CollectionSystemManager::isCustomCollection(const std::string& collectionName)
 {
-	std::string name1 = Utils::String::toUpper(sys1->getName());
-	std::string name2 = Utils::String::toUpper(sys2->getName());
-	return name1.compare(name2) < 0;
+	auto data = mCustomCollectionSystemsData.find(collectionName);
+	if (data == mCustomCollectionSystemsData.cend())
+		return false;
+
+	return data->second.decl.isCustom;
+}
+
+bool CollectionSystemManager::isDynamicCollection(const std::string& collectionName)
+{
+	auto data = mCustomCollectionSystemsData.find(collectionName);
+	if (data == mCustomCollectionSystemsData.cend())
+		return false;
+
+	return data->second.decl.isCustom && data->second.filteredIndex != nullptr;
+}
+
+void CollectionSystemManager::repopulateGameListView(const std::string& collectionName)
+{
+	for (auto system : SystemData::sSystemVector)
+	{
+		if (!system->isCollection() || system->getName() != collectionName)
+			continue;
+		
+		system->updateDisplayedGameCount();
+
+		auto view = ViewController::get()->getGameListView(system, false);
+		if (view != nullptr)
+			view->repopulate();
+
+		return;
+	}
+}
+
+void CollectionSystemManager::reloadCollection(const std::string& collectionName, bool repopulateGamelist)
+{
+	auto autoc = mAutoCollectionSystemsData.find(collectionName);
+	if (autoc != mAutoCollectionSystemsData.cend())
+	{
+		if (repopulateGamelist)
+			repopulateGameListView(collectionName);
+
+		return;
+	}
+	
+	auto data = mCustomCollectionSystemsData.find(collectionName);
+	if (data == mCustomCollectionSystemsData.cend())
+		return;
+
+	if (data->second.filteredIndex != nullptr)
+	{
+		data->second.isPopulated = false;
+		populateCustomCollection(&data->second);
+
+		if (!repopulateGamelist)
+			return;
+
+		auto bundle = CollectionSystemManager::get()->getCustomCollectionsBundle();
+		for (auto ff : bundle->getRootFolder()->getChildren())
+		{
+			if (ff->getType() == FOLDER && ff->getName() == collectionName)
+			{
+				auto view = ViewController::get()->getGameListView(bundle, false);
+				if (view != nullptr)
+				{
+					ViewController::get()->reloadGameListView(bundle);
+
+					ISimpleGameListView* sgview = dynamic_cast<ISimpleGameListView*>(view.get());
+					if (sgview != nullptr)
+						sgview->moveToFolder((FolderData*)ff);
+				}
+
+				return;
+			}
+		}
+	}
+	
+	if (repopulateGamelist)
+		repopulateGameListView(collectionName);
+}
+
+bool CollectionSystemManager::deleteCustomCollection(CollectionSystemData* data)
+{
+	std::string name = data->system->getName();
+
+	std::string path = getCollectionsFolder() + "/" + name + ".xcc";
+	if (!Utils::FileSystem::exists(path))
+		path = getCollectionsFolder() + "/custom-" + name + ".cfg";
+
+	if (!Utils::FileSystem::exists(path))
+		return false;
+
+	std::vector<std::string> customSelected = Utils::String::split(Settings::getInstance()->getString("CollectionSystemsCustom"), ',', true);
+
+	auto idx = std::find(customSelected.begin(), customSelected.end(), name);
+	if (idx != customSelected.cend())
+	{
+		customSelected.erase(idx);
+		Settings::getInstance()->setString("CollectionSystemsCustom", Utils::String::vectorToCommaString(customSelected));
+	}
+
+	auto sys = mCustomCollectionSystemsData.find(name);
+	if (sys != mCustomCollectionSystemsData.cend())
+		mCustomCollectionSystemsData.erase(sys);
+
+	Utils::FileSystem::removeFile(path);
+	return true;
 }

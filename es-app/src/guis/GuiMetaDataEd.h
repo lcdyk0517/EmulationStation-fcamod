@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_GUIS_GUI_META_DATA_ED_H
 #define ES_APP_GUIS_GUI_META_DATA_ED_H
@@ -6,14 +5,11 @@
 #include "components/ComponentGrid.h"
 #include "components/NinePatchComponent.h"
 #include "scrapers/Scraper.h"
-#include "components/MenuComponent.h"
-#include "components/OptionListComponent.h"
 #include "GuiComponent.h"
 #include "MetaData.h"
 
 class ComponentList;
 class TextComponent;
-class FileData;
 
 class GuiMetaDataEd : public GuiComponent
 {
@@ -25,8 +21,13 @@ public:
 	void onSizeChanged() override;
 	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 
+	virtual bool hitTest(int x, int y, Transform4x4f& parentTransform, std::vector<GuiComponent*>* pResult = nullptr) override;
+	virtual bool onMouseClick(int button, bool pressed, int x, int y);
+
 private:
-	void save();
+	bool isStatistic(const std::string name);
+
+	bool save();
 	void fetch();
 	void fetchDone(const ScraperSearchResult& result);
 	void close(bool closeAllWindows);
@@ -42,15 +43,14 @@ private:
 
 	ScraperSearchParams mScraperParams;
 
-	// typedef OptionListComponent<char> CoreList;
-	//std::shared_ptr<CoreList> mCoreList;
-
 	std::vector< std::shared_ptr<GuiComponent> > mEditors;
 
 	std::vector<MetaDataDecl> mMetaDataDecl;
 	MetaDataList* mMetaData;
 	std::function<void()> mSavedCallback;
 	std::function<void()> mDeleteFunc;
+
+	std::string mScrappedPk2;
 };
 
 #endif // ES_APP_GUIS_GUI_META_DATA_ED_H

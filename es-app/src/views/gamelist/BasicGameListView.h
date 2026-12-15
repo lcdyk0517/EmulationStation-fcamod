@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
 #define ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H
@@ -6,7 +5,7 @@
 #include "components/TextListComponent.h"
 #include "views/gamelist/ISimpleGameListView.h"
 
-class BasicGameListView : public ISimpleGameListView
+class BasicGameListView : public ISimpleGameListView, public ILongMouseClickEvent
 {
 public:
 	BasicGameListView(Window* window, FolderData* root);
@@ -18,31 +17,33 @@ public:
 
 	virtual FileData* getCursor() override;
 	virtual void setCursor(FileData* file) override;
+	virtual int getCursorIndex() override;
+	virtual void setCursorIndex(int index) override;
+	virtual void resetLastCursor() override;
+	virtual bool onMouseWheel(int delta) override;
+	virtual void onShow() override;
 
-	virtual const char* getName() const override 
-	{ 
+	virtual const char* getName() const override
+	{
 		if (!mCustomThemeName.empty())
 			return mCustomThemeName.c_str();
 
-		return "basic"; 
+		return "basic";
 	}
 
-	virtual std::vector<HelpPrompt> getHelpPrompts() override;
 	virtual void launch(FileData* game) override;
 	virtual std::vector<FileData*> getFileDataEntries() override;
 
-	virtual void	setThemeName(std::string name);
-	virtual void onShow() override;
+	virtual void onLongMouseClick(GuiComponent* component) override;
 
 protected:
 	virtual std::string getQuickSystemSelectRightButton() override;
 	virtual std::string getQuickSystemSelectLeftButton() override;
 	virtual void populateList(const std::vector<FileData*>& files) override;
-	virtual void remove(FileData* game, bool deleteFile) override;
+	virtual void remove(FileData* game) override;
 	virtual void addPlaceholder();
 
 	TextListComponent<FileData*> mList;
-	bool mLoaded;
 };
 
 #endif // ES_APP_VIEWS_GAME_LIST_BASIC_GAME_LIST_VIEW_H

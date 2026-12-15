@@ -1,19 +1,22 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_GUIS_GUI_GENERAL_SCREENSAVER_OPTIONS_H
 #define ES_APP_GUIS_GUI_GENERAL_SCREENSAVER_OPTIONS_H
 
-#include "GuiScreensaverOptions.h"
+#include "GuiSettings.h"
 
-class GuiGeneralScreensaverOptions : public GuiScreensaverOptions
+class TextComponent;
+
+class GuiGeneralScreensaverOptions : public GuiSettings
 {
 public:
-	GuiGeneralScreensaverOptions(Window* window, std::string title);
-	virtual ~GuiGeneralScreensaverOptions();
+	GuiGeneralScreensaverOptions(Window* window, int selectItem = -1);
 
 private:
-	void openVideoScreensaverOptions();
-	void openSlideshowScreensaverOptions();
+	void addVideoScreensaverOptions(int selectItem);
+	void addSlideShowScreensaverOptions(int selectItem);	
+
+	std::shared_ptr<TextComponent> addEditableTextComponent(const std::string label, std::string value);
+	std::shared_ptr<TextComponent> addBrowsablePath(const std::string label, std::string value);
 };
 
 #endif // ES_APP_GUIS_GUI_GENERAL_SCREENSAVER_OPTIONS_H

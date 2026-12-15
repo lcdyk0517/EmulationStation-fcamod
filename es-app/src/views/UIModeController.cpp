@@ -1,10 +1,18 @@
-#include <string>
 #include "UIModeController.h"
 
 #include "utils/StringUtil.h"
 #include "views/ViewController.h"
 #include "Log.h"
 #include "Window.h"
+#include "InputConfig.h"
+
+#define fake_gettext_full _("Full")
+#define fake_gettext_kiosk _("Kiosk")
+#define fake_gettext_kid _("Kid")
+#define fake_gettext_basic _("Basic")
+
+extern char* BUTTON_OK;
+extern char* BUTTON_BACK;
 
 UIModeController *  UIModeController::sInstance = NULL;
 
@@ -17,14 +25,29 @@ UIModeController * UIModeController::getInstance()
 }
 
 UIModeController::UIModeController()
-	:mPassKeyCounter(0)
+	: mPassKeyCounter(0), mUIModeChanged(false)
 {
 	mPassKeySequence = Settings::getInstance()->getString("UIMode_passkey");
 	mCurrentUIMode = Settings::getInstance()->getString("UIMode");
+
+	Settings::settingChanged += this;
+}
+
+void UIModeController::onSettingChanged(const std::string& name)
+{
+	if (name == "UIMode")
+	{
+		mUIModeChanged = true;
+		monitorUIMode();
+	}
 }
 
 void UIModeController::monitorUIMode()
 {
+	if (!mUIModeChanged)
+		return;
+
+	mUIModeChanged = false;
 	std::string uimode = Settings::getInstance()->getString("UIMode");
 	if (uimode != mCurrentUIMode) // UIMODE HAS CHANGED
 	{
@@ -64,9 +87,9 @@ bool UIModeController::listen(InputConfig * config, Input input)
 bool UIModeController::inputIsMatch(InputConfig * config, Input input)
 {
 	for (auto valstring : mInputVals)
-	{
-		if (config->isMappedLike(valstring, input) &&
-			(mPassKeySequence[mPassKeyCounter] == valstring[0]))
+	{		
+		auto test = InputConfig::buttonLabel(valstring);
+		if (config->isMappedLike(test, input) && (mPassKeySequence[mPassKeyCounter] == valstring[0]))
 		{
 			mPassKeyCounter++;
 			return true;
@@ -79,26 +102,35 @@ bool UIModeController::inputIsMatch(InputConfig * config, Input input)
 void UIModeController::unlockUIMode()
 {
 	LOG(LogDebug) << " UIModeController::listen(): Passkey sequence completed, switching UIMode to full";
+
 	Settings::getInstance()->setString("UIMode", "Full");
 	Settings::getInstance()->saveFile();
 	mPassKeyCounter = 0;
 }
 
+bool UIModeController::LoadEmptySystems()
+{
+	return getInstance()->isUIModeFull() && Settings::LoadEmptySystems();
+}
+
 bool UIModeController::isUIModeFull()
 {
-	return ((mCurrentUIMode == "Full") && !Settings::getInstance()->getBool("ForceKiosk"));
+	return (mCurrentUIMode == "Full" && !Settings::getInstance()->getBool("ForceKiosk") && !Settings::getInstance()->getBool("ForceKid"));
+}
+
+bool UIModeController::isUIModeBasic()
+{
+	return (mCurrentUIMode == "Basic" && !Settings::getInstance()->getBool("ForceKiosk") && !Settings::getInstance()->getBool("ForceKid"));
 }
 
 bool UIModeController::isUIModeKid()
 {
-	return (Settings::getInstance()->getBool("ForceKid") ||
-		((mCurrentUIMode == "Kid") && !Settings::getInstance()->getBool("ForceKiosk")));
+	return (Settings::getInstance()->getBool("ForceKid") || (mCurrentUIMode == "Kid" && !Settings::getInstance()->getBool("ForceKiosk")));
 }
 
 bool UIModeController::isUIModeKiosk()
 {
-	return (Settings::getInstance()->getBool("ForceKiosk") ||
-		((mCurrentUIMode == "Kiosk") && !Settings::getInstance()->getBool("ForceKid")));
+	return (Settings::getInstance()->getBool("ForceKiosk") || (mCurrentUIMode == "Kiosk" && !Settings::getInstance()->getBool("ForceKid")));
 }
 
 std::string UIModeController::getFormattedPassKeyStr()

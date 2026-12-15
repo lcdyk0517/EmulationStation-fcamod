@@ -1,7 +1,7 @@
 #include "guis/GuiJoystickCalibration.h"
 #include "guis/GuiMsgBox.h"
 #include "Window.h"
-#include "EsLocale.h"
+#include "LocaleES.h"
 #include "ThemeData.h"
 #include "renderers/Renderer.h"
 #include "resources/Font.h"

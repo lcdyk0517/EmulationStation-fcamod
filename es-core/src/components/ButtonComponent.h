@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_COMPONENTS_BUTTON_COMPONENT_H
 #define ES_CORE_COMPONENTS_BUTTON_COMPONENT_H
@@ -28,7 +27,8 @@ public:
 	void onSizeChanged() override;
 	void onFocusGained() override;
 	void onFocusLost() override;
-
+	void onOpacityChanged() override;
+        
 	void setColorShift(unsigned int color) { mModdedColor = color; mNewColor = true; updateImage(); }
 	void removeColorShift() { mNewColor = false; updateImage(); }
 
@@ -36,8 +36,11 @@ public:
 
 	void setRenderNonFocusedBackground(bool value) { mRenderNonFocusedBackground = value; }
 
-	Vector4f getPadding() { return mPadding; }
-	void setPadding(const Vector4f padding);
+	void onPaddingChanged();
+
+	bool hasFocus() { return mFocused; }
+
+	virtual bool onMouseClick(int button, bool pressed, int x, int y) override;
 
 private:
 	std::shared_ptr<Font> mFont;
@@ -45,15 +48,11 @@ private:
 
 	bool mFocused;
 	bool mEnabled;
-	bool mNewColor = false;
-	bool mRenderNonFocusedBackground;
-
-	Vector4f	mPadding;
-
+	bool mNewColor = false; 
+	unsigned int mModdedColor; 
 	unsigned int mTextColorFocused;
 	unsigned int mTextColorUnfocused;
-	unsigned int mModdedColor;
-
+	
 	unsigned int getCurTextColor() const;
 	unsigned int getCurBackColor()  const;
 
@@ -63,9 +62,12 @@ private:
 	std::string mHelpText;
 	std::unique_ptr<TextCache> mTextCache;
 	NinePatchComponent mBox;
-	
+
 	unsigned int mColor;
 	unsigned int mColorFocused;
+
+	bool mRenderNonFocusedBackground;
+	bool mMousePressed;
 };
 
 #endif // ES_CORE_COMPONENTS_BUTTON_COMPONENT_H

@@ -1,19 +1,19 @@
-#include <string>
 #include "components/DateTimeComponent.h"
 
 #include "utils/StringUtil.h"
 #include "Log.h"
 #include "Settings.h"
+#include "LocaleES.h"
 
 DateTimeComponent::DateTimeComponent(Window* window) : TextComponent(window), mDisplayRelative(false)
-{
-	setFormat("%m/%d/%Y");
+{	
+	setFormat(Utils::Time::getSystemDateFormat());
 }
 
 DateTimeComponent::DateTimeComponent(Window* window, const std::string& text, const std::shared_ptr<Font>& font, unsigned int color, Alignment align,
 	Vector3f pos, Vector2f size, unsigned int bgcolor) : TextComponent(window, text, font, color, align, pos, size, bgcolor), mDisplayRelative(false)
 {
-	setFormat("%m/%d/%Y");
+	setFormat(Utils::Time::getSystemDateFormat());
 }
 
 void DateTimeComponent::setValue(const std::string& val)
@@ -48,30 +48,11 @@ void DateTimeComponent::onTextChanged()
 
 std::string DateTimeComponent::getDisplayString() const
 {
-	if (mDisplayRelative) {
-		//relative time
-		if(mTime.getTime() == 0)
-			return _("never");
+	if (mDisplayRelative) 
+		return Utils::Time::getElapsedSinceString(mTime.getTime());
 
-		Utils::Time::DateTime now(Utils::Time::now());
-		Utils::Time::Duration dur(now.getTime() - mTime.getTime());
-
-		char buf[64];
-
-		if(dur.getDays() > 0)
-			sprintf(buf, "%d day%s ago", dur.getDays(), (dur.getDays() > 1) ? "s" : "");
-		else if(dur.getHours() > 0)
-			sprintf(buf, "%d hour%s ago", dur.getHours(), (dur.getHours() > 1) ? "s" : "");
-		else if(dur.getMinutes() > 0)
-			sprintf(buf, "%d minute%s ago", dur.getMinutes(), (dur.getMinutes() > 1) ? "s" : "");
-		else
-			sprintf(buf, "%d second%s ago", dur.getSeconds(), (dur.getSeconds() > 1) ? "s" : "");
-
-		return std::string(buf);
-	}
-
-	if(mTime.getTime() == 0)
-		return _("unknown");
+	if (mTime.getTime() == 0)
+		return _("Unknown");
 
 	return Utils::Time::timeToString(mTime.getTime(), mFormat);
 }
@@ -80,7 +61,6 @@ void DateTimeComponent::render(const Transform4x4f& parentTrans)
 {
 	TextComponent::render(parentTrans);
 }
-
 
 void DateTimeComponent::applyTheme(const std::shared_ptr<ThemeData>& theme, const std::string& view, const std::string& element, unsigned int properties)
 {

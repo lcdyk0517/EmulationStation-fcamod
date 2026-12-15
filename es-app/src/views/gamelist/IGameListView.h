@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_VIEWS_GAME_LIST_IGAME_LIST_VIEW_H
 #define ES_APP_VIEWS_GAME_LIST_IGAME_LIST_VIEW_H
@@ -23,7 +22,7 @@ public:
 	// NOTE: FILE_SORTED is only reported for the topmost FileData, where the sort started.
 	//       Since sorts are recursive, that FileData's children probably changed too.
 	virtual void onFileChanged(FileData* file, FileChangeType change) = 0;
-
+	
 	// Called whenever the theme changes.
 	virtual void onThemeChanged(const std::shared_ptr<ThemeData>& theme) = 0;
 
@@ -33,26 +32,36 @@ public:
 	virtual FileData* getCursor() = 0;
 	virtual void setCursor(FileData*) = 0;
 
-	virtual bool input(InputConfig* config, Input input) override;
-	virtual void remove(FileData* game, bool deleteFile) = 0;
+	virtual void remove(FileData* game) = 0;
 
 	virtual const char* getName() const = 0;
 	virtual void launch(FileData* game) = 0;
+	virtual Vector3f getLaunchTarget(Vector2f* size) { return Vector3f(Renderer::getScreenWidth() / 2.0f, Renderer::getScreenHeight() / 2.0f, 0); }
 
 	virtual HelpStyle getHelpStyle() override;
 
 	void render(const Transform4x4f& parentTrans) override;
-
 	virtual void setThemeName(std::string name);
 
 	virtual std::vector<std::string> getEntriesLetters() = 0;
 	virtual std::vector<FileData*> getFileDataEntries() = 0;
+	bool hasFileDataEntry(FileData* file);
+
+	virtual void repopulate() = 0;
+
+	// Redraws what is shown for the selected entry (its media changed meanwhile), without moving the
+	// cursor or repopulating the list. Views without details: nothing to do. changedFile: the media
+	// file that appeared, reloaded even where its path was already set (it did not exist then).
+	virtual void refreshDetails(const std::string& /*changedFile*/ = "") {}
+
+	// Redraws this entry (its media changed meanwhile), selected or not: a grid tile. Views that show
+	// no media per entry: nothing to do.
+	virtual void refreshEntry(FileData* /*entry*/, const std::string& /*changedFile*/ = "") {}
 
 protected:
-	std::string mCustomThemeName;
-
 	FolderData* mRoot;
 	std::shared_ptr<ThemeData> mTheme;
+	std::string mCustomThemeName;
 };
 
 #endif // ES_APP_VIEWS_GAME_LIST_IGAME_LIST_VIEW_H

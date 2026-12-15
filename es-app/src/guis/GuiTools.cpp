@@ -8,7 +8,7 @@
 #include "Window.h"
 #include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
-#include "platform.h"
+#include "guis/arkos4clone/ArkOSUtil.h"
 
 // ------------------- SubMenuWrapper -------------------
 class SubMenuWrapper : public GuiComponent

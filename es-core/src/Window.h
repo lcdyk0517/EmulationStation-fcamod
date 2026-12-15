@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_WINDOW_H
 #define ES_CORE_WInDOW_H
@@ -6,7 +5,8 @@
 #include "HelpPrompt.h"
 #include "InputConfig.h"
 #include "Settings.h"
-
+#include "math/Vector2f.h"
+#include "math/Vector2i.h"
 #include <memory>
 #include <functional>
 
@@ -18,16 +18,18 @@ class ImageComponent;
 class InputConfig;
 class TextCache;
 class Transform4x4f;
+struct HelpStyle;
 class TextureResource;
+class GuiInfoPopup;
 class AsyncNotificationComponent;
 class ThemeData;
 class TextComponent;
 class ControllerActivityComponent;
-class BatteryIndicatorComponent;
 class VolumeInfoComponent;
 class BrightnessInfoComponent;
-
-struct HelpStyle;
+class BatteryIndicatorComponent;
+class Splash;
+class IBindable;
 
 class Window
 {
@@ -46,17 +48,11 @@ public:
 		virtual void resetCounts() = 0;
 	};
 
-	class InfoPopup {
-	public:
-		virtual void render(const Transform4x4f& parentTrans) = 0;
-		virtual void stop() = 0;
-		virtual ~InfoPopup() {};
-	};
-
 	Window();
 	~Window();
 
 	void pushGui(GuiComponent* gui);
+	void displayNotificationMessage(std::string message, int duration = -1, const std::string& image = "");
 	void removeGui(GuiComponent* gui);
 	GuiComponent* peekGui();
 	inline int getGuiStackSize() { return (int)mGuiStack.size(); }
@@ -68,74 +64,101 @@ public:
 
 	bool init(bool initRenderer = true, bool initInputManager = true);
 	void deinit(bool deinitRenderer = true);
-	//bool init(bool initRenderer);
-	//void deinit(bool deinitRenderer);
 
 	void normalizeNextUpdate();
 
 	inline bool isSleeping() const { return mSleeping; }
 	bool getAllowSleep();
 	void setAllowSleep(bool sleep);
+	
+	// Splash screen
+	std::string getCustomSplashScreenImage();
+	void setCustomSplashScreen(std::string imagePath, std::string customText, IBindable* bindable = nullptr);
+	void renderSplashScreen(std::string text, float percent = -1, float opacity = 1);
+	void renderSplashScreen(float opacity = 1, bool swapBuffers = true);
+	void closeSplashScreen();
 
-	void endRenderLoadingScreen();
-	void renderLoadingScreen(std::string text, float percent = -1, unsigned char opacity = 255);
-	void renderGameLoadingScreen(float opacity=1, bool swapBuffers=true);
-
-	void loadCustomImageLoadingScreen(std::string imagePath, std::string customText);
-
-	void renderHelpPromptsEarly(); // used to render HelpPrompts before a fade
+	void renderHelpPromptsEarly(const Transform4x4f& transform, unsigned char opacity = 255); // used to render HelpPrompts before a fade
 	void setHelpPrompts(const std::vector<HelpPrompt>& prompts, const HelpStyle& style);
 
 	void setScreenSaver(ScreenSaver* screenSaver) { mScreenSaver = screenSaver; }
-//	void setInfoPopup(InfoPopup* infoPopup) { delete mInfoPopup; mInfoPopup = infoPopup; }
-	inline void stopInfoPopup() { if (mInfoPopup) mInfoPopup->stop(); };
+
+	void stopNotificationPopups();
 
 	void startScreenSaver();
 	bool cancelScreenSaver();
 	void renderScreenSaver();
 
-	void displayNotificationMessage(std::string message, int duration = -1);
-
-	void registerNotificationComponent(AsyncNotificationComponent* pc);
-	void unRegisterNotificationComponent(AsyncNotificationComponent* pc);
-
-	void postToUiThread(const std::function<void(Window*)>& func);
+	void postToUiThread(const std::function<void()>& func, void* data = nullptr);
+	void unregisterPostedFunctions(void* data);
 	void reactivateGui();
 
 	void onThemeChanged(const std::shared_ptr<ThemeData>& theme);
 
 	std::shared_ptr<BatteryIndicatorComponent>	getBatteryIndicator() { return mBatteryIndicator; }
-	
+
+	AsyncNotificationComponent* createAsyncNotificationComponent(bool actionLine = false);
+
+	bool isCalibratingGun() { return mCalibrationText != nullptr; }
+	void setGunCalibrationState(bool isCalibrating);
+
+	// Mouse management
+	void processMouseMove(int x, int y, bool touchScreen);
+	void processMouseWheel(int delta);	
+	bool processMouseButton(int button, bool down, int x, int y);
+	void releaseMouseCapture() { mMouseCapture = nullptr; }
+	void setMouseCapture(GuiComponent* mouseCapture) { mMouseCapture = mouseCapture; }
+	bool hasMouseCapture(GuiComponent* mouseCapture) { return mMouseCapture == mouseCapture; }
+
+	void processStorageRequest(std::string line);
+	void setReloadGamelistsCallback(const std::function<void()>& func);
+
 private:
+	std::vector<GuiComponent*> hitTest(int x, int y);
+
 	void processPostedFunctions();
+	void renderSindenBorders();
 
-	void renderRegisteredNotificationComponents(const Transform4x4f& trans);
 	std::vector<AsyncNotificationComponent*> mAsyncNotificationComponent;
-	std::vector<std::function<void(Window*)>> mFunctions;
+	void updateAsyncNotifications(int deltaTime);
+	void renderAsyncNotifications(const Transform4x4f& trans);
+	
+	struct PostedFunction
+	{
+		std::function<void()> func;
+		void* container;
+	};
 
-	typedef std::pair<std::string, int> NotificationMessage;
-	std::vector<NotificationMessage> mNotificationMessages;
+	std::vector<PostedFunction> mFunctions;
+
+	std::vector<GuiInfoPopup*> mNotificationPopups;
+	void updateNotificationPopups(int deltaTime);
+	void layoutNotificationPopups();
+
 	void processNotificationMessages();
+	void processSongTitleNotifications();
 
 	void onSleep();
 	void onWake();
 
-	// Returns true if at least one component on the stack is processing
-	bool isProcessing();
-
-	HelpComponent* mHelp;
+	HelpComponent*	mHelp;
 	ImageComponent* mBackgroundOverlay;
-	ScreenSaver*	mScreenSaver;
-	InfoPopup*		mInfoPopup;
+	ScreenSaver*	mScreenSaver;	
 	bool			mRenderScreenSaver;
 
-	std::shared_ptr<TextureResource> mSplash;
-	std::string						 mCustomSplash;
-	
 	std::vector<GuiComponent*> mScreenExtras;
 	std::vector<GuiComponent*> mGuiStack;
 
+	struct NotificationMessage
+	{
+		std::string message;
+		int duration;
+		std::string image;
+	};
+	std::vector<NotificationMessage> mNotificationMessages; 
+
 	std::vector< std::shared_ptr<Font> > mDefaultFonts;
+	std::shared_ptr<Splash> mSplash;
 
 	int mFrameTimeElapsed;
 	int mFrameCountElapsed;
@@ -143,14 +166,13 @@ private:
 
 	std::unique_ptr<TextCache> mFrameDataText;
 
-	// clock // batocera
 	int mClockElapsed;
-	
-	std::shared_ptr<TextComponent> mClock;
+	std::shared_ptr<TextComponent>	mClock;
+	std::shared_ptr<ControllerActivityComponent>	mControllerActivity;
 	std::shared_ptr<VolumeInfoComponent> mVolumeInfo;
 	std::shared_ptr<BrightnessInfoComponent> mBrightnessInfo;
-	std::shared_ptr<BatteryIndicatorComponent>	mBatteryIndicator;
-	
+	std::shared_ptr<BatteryIndicatorComponent>	mBatteryIndicator;	
+
 	bool mNormalizeNextUpdate;
 
 	bool mAllowSleep;
@@ -159,7 +181,22 @@ private:
 
 	bool mRenderedHelpPrompts;
 
-	bool mIgnoreKeys;
+	std::shared_ptr<TextComponent>	mCalibrationText;
+
+	int mTransitionOffset;
+
+	std::shared_ptr<TextureResource> mGunAimTexture;
+	std::shared_ptr<TextureResource> mMouseCursorTexture;
+
+	GuiComponent* mMouseCapture;
+	Vector2i	  mLastMousePoint;
+	int			  mLastShowCursor;
+
+	void renderMenuBackgroundShader();
+	void resetMenuBackgroundShader();
+	unsigned int mMenuBackgroundShaderTextureCache;
+
+	std::function<void()> mReloadGamelistsCallback;
 };
 
 #endif // ES_CORE_WINDOW_H

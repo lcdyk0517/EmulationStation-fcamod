@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_GUIS_GUI_MSG_BOX_H
 #define ES_CORE_GUIS_GUI_MSG_BOX_H
@@ -20,6 +19,7 @@ enum GuiMsgBoxIcon
 	ICON_ERROR
 };
 
+
 class GuiMsgBox : public GuiComponent
 {
 public:
@@ -40,6 +40,8 @@ public:
 		GuiMsgBoxIcon icon = ICON_AUTOMATIC);
 
 	bool input(InputConfig* config, Input input) override;
+
+	void setDefaultButton(int index);
 	void onSizeChanged() override;
 	std::vector<HelpPrompt> getHelpPrompts() override;
 

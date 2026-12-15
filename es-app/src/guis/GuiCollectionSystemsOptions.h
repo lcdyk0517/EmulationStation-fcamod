@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_APP_GUIS_GUI_COLLECTION_SYSTEM_OPTIONS_H
 #define ES_APP_GUIS_GUI_COLLECTION_SYSTEM_OPTIONS_H
@@ -15,15 +14,16 @@ class GuiCollectionSystemsOptions : public GuiSettings
 {
 public:
 	GuiCollectionSystemsOptions(Window* window);
-	~GuiCollectionSystemsOptions();
+	~GuiCollectionSystemsOptions();	
 
 private:
-	void initializeMenu();
+	void initializeMenu();	
 	void addSystemsToMenu();
-
-	void updateSettings(std::string newAutoSettings, std::string newCustomSettings);
-	void createCollection(std::string inName);
-	void exitEditMode();
+	
+	void updateSettings(const std::string& newAutoSettings, const std::string& newCustomSettings);
+	void createCollection(const std::string& inName);
+	void createFilterCollection(const std::string& inName, bool editFilters);
+	
 	std::shared_ptr< OptionListComponent<std::string> > autoOptionList;
 	std::shared_ptr< OptionListComponent<std::string> > customOptionList;
 

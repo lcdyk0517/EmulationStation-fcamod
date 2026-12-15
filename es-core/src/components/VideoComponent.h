@@ -5,6 +5,7 @@
 #include "components/ImageComponent.h"
 #include "components/ImageGridComponent.h"
 #include "GuiComponent.h"
+#include "ImageIO.h"
 #include <string>
 
 class TextureResource;
@@ -29,6 +30,7 @@ class VideoComponent : public GuiComponent
 		unsigned						startDelay;
 		bool							showSnapshotNoVideo;
 		bool							showSnapshotDelay;
+		bool							scaleSnapshot;
 		ImageSource						snapshotSource;
 		std::string						defaultVideoPath;
 	};
@@ -45,10 +47,13 @@ public:
 		return mVideoPath;		
 	}
 
+	std::string getThemeTypeName() override { return "video"; }
+
 	// Loads the video at the given filepath
-	bool setVideo(std::string path);
+	bool setVideo(std::string path, bool checkFileExists = true);
 	// Loads a static image that is displayed if the video cannot be played
-	void setImage(std::string path, bool tile = false, MaxSizeInfo maxSize = MaxSizeInfo());
+	void setImage(std::string path, bool tile = false, const MaxSizeInfo& maxSize = MaxSizeInfo::Empty);
+	const std::string& getImagePath() const { return mStaticImagePath; } // the still image (snapshot)
 
 	// Configures the component to show the default video
 	void setDefaultVideo();
@@ -66,7 +71,9 @@ public:
 
 	void onOriginChanged() override;
 	void onSizeChanged() override;
-	void setOpacity(unsigned char opacity) override;
+	void onOpacityChanged() override;
+
+	void setScale(float scale) override;
 
 	void render(const Transform4x4f& parentTrans) override;
 	void renderSnapshot(const Transform4x4f& parentTrans);
@@ -94,6 +101,13 @@ public:
 	inline void setMinSize(const Vector2f& size) { setMinSize(size.x(), size.y()); }
 
 	Vector2f getVideoSize() { return Vector2f(mVideoWidth, mVideoHeight); }
+
+	// the snapshot is shown until the video plays
+	static GuiComponent* getShownMedia(GuiComponent* media)
+	{
+		auto video = dynamic_cast<VideoComponent*>(media);
+		return video != nullptr && !video->mIsPlaying && video->mStaticImage.hasImage() ? &video->mStaticImage : media;
+	}
 	bool isPlaying() {
 		return mIsPlaying;
 	}
@@ -120,7 +134,7 @@ public:
 	}
 
 	float getRoundCorners() { return mRoundCorners; }
-	void setRoundCorners(float value);
+	virtual void setRoundCorners(float value);
 	
 	bool isFading() {
 		return mIsPlaying && mFadeIn < 1.0;
@@ -129,7 +143,7 @@ public:
 	float getFade() 
 	{
 		if (!mIsPlaying)
-			return 0.0; 
+			return 0;
 
 		return mFadeIn;
 	}
@@ -143,31 +157,50 @@ public:
 	}
 
 	void setPlaylist(std::shared_ptr<IPlaylist> playList);
+	void onPositionChanged() override;
+
+	bool getPlayAudio() { return mPlayAudio; }
+	void setPlayAudio(bool value) { mPlayAudio = value; }
+
+	ThemeData::ThemeElement::Property getProperty(const std::string name) override;
+	void setProperty(const std::string name, const ThemeData::ThemeElement::Property& value) override;
+
+	virtual void setClipRect(const Vector4f& vec);
+
+	Vector2f& getTargetSize() { return mTargetSize; }
+
+	bool showSnapshots();
 
 protected:
 	std::shared_ptr<IPlaylist> mPlaylist;
 	std::function<bool()> mVideoEnded;
 
-private:
 	// Start the video Immediately
 	virtual void startVideo() = 0;
 	// Stop the video
 	virtual void stopVideo() { };
-	// Handle looping the video. Must be called periodically
-	virtual void handleLooping();
+
+	// Pause/Resume
+	virtual void pauseVideo() { stopVideo(); };
+	virtual void resumeVideo() { startVideoWithDelay(); };
+	virtual bool isPaused() { return false; }
 
 	// Start the video after any configured delay
 	void startVideoWithDelay();
 
+	void	recalcLayout() override;
+
+private:
+	// Handle looping the video. Must be called periodically
+	virtual void handleLooping();
+	
 	// Handle any delay to the start of playing the video clip. Must be called periodically
 	void handleStartDelay();
 
 	// Manage the playing state of the component
 	void manageState();
 
-
 protected:
-
 	unsigned						mVideoWidth;
 	unsigned						mVideoHeight;
 	Vector2f						mTargetSize;
@@ -175,20 +208,25 @@ protected:
 	float							mFadeIn;
 	std::string						mStaticImagePath;
 	ImageComponent					mStaticImage;
+	bool							mPlayAudio;
 
 	std::string						mVideoPath;
 	std::string						mPlayingVideoPath;
+
+	std::string						mThemedPath;
+
 	bool							mStartDelayed;
 	unsigned						mStartTime;
-	bool							mIsPlaying;
-	bool							mShowing;
-	bool							mDisable;
+	bool							mIsPlaying;		
 	bool							mScreensaverActive;
 	bool							mScreensaverMode;
 	bool							mTargetIsMax;
 	bool							mTargetIsMin;
 
 	bool							mIsWaitingForVideoToStart;
+
+	bool							mIsTopWindow;
+	bool							mEnabled;
 
 	float							mRoundCorners;
 

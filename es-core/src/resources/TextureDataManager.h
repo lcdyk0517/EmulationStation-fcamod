@@ -1,4 +1,3 @@
-#include <string>
 #pragma once
 #ifndef ES_CORE_RESOURCES_TEXTURE_DATA_MANAGER_H
 #define ES_CORE_RESOURCES_TEXTURE_DATA_MANAGER_H
@@ -8,13 +7,19 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <vector>
 #include <thread>
-#include <algorithm>
+#include <vector>
+#include <set>
+#include <unordered_map>
+#include <atomic>
 
+class TextureDataManager;
 class TextureData;
 class TextureResource;
-class TextureDataManager;
+class AnimatedImage;
+
+enum class MemoryUsageType { Allocated, VRAM, RAM, Estimated };
+enum class TextureLoadMode { STANDARD, NOLOAD, MOVETOTOPONLY, LOADNOMOVETOTOP };
 
 class TextureLoader
 {
@@ -25,25 +30,27 @@ public:
 	void load(std::shared_ptr<TextureData> textureData);
 	bool remove(std::shared_ptr<TextureData> textureData);
 	void clearQueue();
-	void waitIdle();
+	int getQueueSize();
 
-	size_t getQueueSize();
+	static std::atomic<bool> paused;
+
+	std::mutex& Mutex() { return mLoaderLock; }
 
 private:	
 	void threadProc();
 
-	std::list<std::shared_ptr<TextureData>> 										mProcessingTextureDataQ;
-
+	std::set<std::shared_ptr<TextureData>> 											mProcessingTextureDataQ;
 	std::list<std::shared_ptr<TextureData>> 										mTextureDataQ;
-	std::map<TextureData*, std::list<std::shared_ptr<TextureData> >::const_iterator > 	mTextureDataLookup;
+	std::set<std::shared_ptr<TextureData>> 											mTextureDataQSet;
 
-	std::vector<std::thread>	mThreads;	
+	std::vector<std::thread>	mThreads;
 	std::mutex					mLoaderLock;
 	std::condition_variable		mEvent;
-	bool 						mExit;
+	std::atomic<bool>			mExit;
 
 	TextureDataManager*			mManager;
 };
+
 
 //
 // This class manages the loading and unloading of textures
@@ -71,31 +78,30 @@ public:
 	// be referenced by a smart point so we only need to remove it from our array and it
 	// will be deleted when the other thread has finished with it
 	void remove(const TextureResource* key);
-	void cancelAsync(const TextureResource* key);
 
-	std::shared_ptr<TextureData> get(const TextureResource* key, bool enableLoading = true);
+	void cancelAsync(const TextureResource* key);
+	std::shared_ptr<TextureData> get(const TextureResource* key, TextureLoadMode enableLoading = TextureLoadMode::STANDARD);
 	bool bind(const TextureResource* key);
 
-	// Get the total size of all textures managed by this object, loaded and unloaded in bytes
-	size_t	getTotalSize();
 	// Get the total size of all committed textures (in VRAM) in bytes
-	size_t	getCommittedSize();
-	// Get the total size of all load-pending textures in the queue - these will
-	// be committed to VRAM as the queue is processed
-	size_t  getQueueSize();
+	size_t	getTotalMemoryUsage(MemoryUsageType type = MemoryUsageType::Allocated);
+
 	// Load a texture, freeing resources as necessary to make space
-	void load(std::shared_ptr<TextureData> tex, bool block = false);
+	void load(std::shared_ptr<TextureData> tex, bool block = false, AnimatedImage* animation = nullptr);
 
 	void clearQueue();
-	void waitIdle();
+	int getQueueSize();
 
-	void onTextureLoaded(std::shared_ptr<TextureData> tex);
+	void cleanupVRAM();
 
 private:
-	std::mutex					mMutex;
+
+	std::shared_ptr<TextureData> getBlankTexture();
+
+	std::recursive_mutex	mMutex;
 
 	std::list<std::shared_ptr<TextureData> >												mTextures;
-	std::map<const TextureResource*, std::list<std::shared_ptr<TextureData> >::const_iterator > 	mTextureLookup;
+	std::unordered_map<const TextureResource*, std::list<std::shared_ptr<TextureData> >::const_iterator > 	mTextureLookup;
 	std::shared_ptr<TextureData>															mBlank;
 	TextureLoader*																			mLoader;
 };
