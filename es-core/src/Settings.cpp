@@ -235,6 +235,13 @@ void Settings::setDefaults()
 	mIntMap["ScreenOffsetY"] = 0;
 	mIntMap["ScreenRotate"]  = 0;
 	mIntMap["MonitorID"] = -1;	
+	// Pixel2S battery bar: 0 = off, 1 = manual, 2 = battery bar
+	mIntMap["PixelLedMode"] = 2;
+	mBoolMap["PixelLed0On"] = false;
+	mBoolMap["PixelLed1On"] = false;
+	mBoolMap["PixelLed2On"] = false;
+	mBoolMap["PixelLed3On"] = false;
+	mBoolMap["PixelLed4On"] = false;
 	mStringMap["ExePath"] = "";
 
 	mStringMap["Scraper"] = "ScreenScraper";

@@ -498,7 +498,57 @@ bool hasArkOS4CloneLed()
 
 bool hasPowerLed()
 {
-    return hasPowerLedRed() || hasPowerLedBlue() || hasArkOS4CloneLed();
+    return hasPowerLedRed() || hasPowerLedBlue() || hasArkOS4CloneLed() ||
+           hasPixelLed();
+}
+
+// Pixel2S: five GPIO LEDs driven as a 20/40/60/80/100% battery bar.
+static const std::string PIXEL_LED_FIRST = "/sys/class/leds/pixel-led-0/brightness";
+static const int PIXEL_LED_COUNT = 5;
+
+static std::string pixelLedDir(int index)
+{
+    return "/sys/class/leds/pixel-led-" + std::to_string(index);
+}
+
+bool hasPixelLed()
+{
+    return Utils::FileSystem::exists(PIXEL_LED_FIRST);
+}
+
+void applyPixelLed()
+{
+    if (!hasPixelLed()) {
+        return;
+    }
+
+    // 0 = off, 1 = manual (per-LED switches), 2 = battery bar (default)
+    int mode = Settings::getInstance()->getInt("PixelLedMode");
+    if (mode < 0 || mode > 2) mode = 2;
+
+    for (int i = 0; i < PIXEL_LED_COUNT; i++) {
+        const std::string dir = pixelLedDir(i);
+        const std::string thresholdPath = dir + "/battery_threshold";
+        const std::string brightnessPath = dir + "/brightness";
+
+        if (!Utils::FileSystem::exists(thresholdPath)) {
+            continue;
+        }
+
+        if (mode == 2) {
+            // LED1 is the low-battery red (driven by the driver below 20%);
+            // LED2..5 light at 20/40/60/80 %.
+            const int threshold = (i == 0) ? 0 : i * 20;
+            ArkOSUtil::executeCommand("sudo sh -c 'echo " +
+                std::to_string(threshold) + " > " + thresholdPath + "'");
+        } else {
+            const bool on = (mode == 1) &&
+                Settings::getInstance()->getBool("PixelLed" + std::to_string(i) + "On");
+            ArkOSUtil::executeCommand("sudo sh -c 'echo 0 > " + thresholdPath + "'");
+            ArkOSUtil::executeCommand("sudo sh -c 'echo " +
+                std::to_string(on ? 1 : 0) + " > " + brightnessPath + "'");
+        }
+    }
 }
 
 void applyPowerLed()
@@ -570,6 +620,9 @@ void applyPowerLedOnStartup()
 {
     if (hasPowerLed()) {
         applyPowerLed();
+    }
+    if (hasPixelLed()) {
+        applyPixelLed();
     }
 }
 

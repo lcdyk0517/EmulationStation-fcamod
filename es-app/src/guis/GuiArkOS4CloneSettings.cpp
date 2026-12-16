@@ -728,8 +728,32 @@ void GuiArkOS4CloneSettings::openPowerLedSettings()
         }
     }
 
+    // Pixel2S 电量条：5 个 GPIO LED（pixel-led-0..4）
+    std::shared_ptr<OptionListComponent<std::string>> pixelList;
+    if (hasPixelLed()) {
+        int pixelMode = Settings::getInstance()->getInt("PixelLedMode");
+        if (pixelMode < 0 || pixelMode > 2) pixelMode = 2;
+
+        pixelList = std::make_shared<OptionListComponent<std::string>>(mWindow, _("PIXEL LED"), false);
+        pixelList->add(_("OFF"), "0", pixelMode == 0);
+        pixelList->add(_("MANUAL"), "1", pixelMode == 1);
+        pixelList->add(_("BATTERY BAR"), "2", pixelMode == 2);
+        s->addWithLabel(_("PIXEL LED MODE"), pixelList);
+
+        for (int i = 0; i < 5; i++) {
+            auto sw = std::make_shared<SwitchComponent>(mWindow);
+            sw->setState(Settings::getInstance()->getBool("PixelLed" + std::to_string(i) + "On"));
+            sw->setOnChangedCallback([sw, i] {
+                Settings::getInstance()->setBool("PixelLed" + std::to_string(i) + "On", sw->getState());
+                Settings::getInstance()->saveFile();
+                applyPixelLed();
+            });
+            s->addWithLabel(std::string("LED ") + std::to_string(i + 1), sw);
+        }
+    }
+
     // Save callback - 保存 mode 和 threshold，驱动自动处理
-    s->addSaveFunc([this, redList, blueList, arkosList] {
+    s->addSaveFunc([this, redList, blueList, arkosList, pixelList] {
         if (arkosList) {
             std::string val = arkosList->getSelected();
             int mode = 0, threshold = 0;
@@ -772,8 +796,15 @@ void GuiArkOS4CloneSettings::openPowerLedSettings()
             Settings::getInstance()->setInt("PowerLedBlueThreshold", threshold);
         }
 
+        if (pixelList) {
+            Settings::getInstance()->setInt("PixelLedMode", atoi(pixelList->getSelected().c_str()));
+        }
+
         Settings::getInstance()->saveFile();
         applyPowerLed();
+        if (pixelList) {
+            applyPixelLed();
+        }
     });
 
     mWindow->pushGui(s);

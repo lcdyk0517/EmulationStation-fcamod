@@ -560,6 +560,7 @@ int main(int argc, char* argv[])
 		// Set battery state callback for power LED updates
 		window.getBatteryIndicator()->setBatteryStateCallback([](int level, bool charging) {
 			LedControl::applyPowerLed();
+			LedControl::applyPixelLed();
 		});
 
 		if (splashScreen)

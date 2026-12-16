@@ -43,6 +43,9 @@ namespace LedControl
     bool hasPowerLedBlue();
     bool hasArkOS4CloneLed();
     bool hasPowerLed();
+    // Pixel2S: five-GPIO battery bar (pixel-led-0..4)
+    bool hasPixelLed();
+    void applyPixelLed();
     void applyPowerLed();
     void applyPowerLedOnStartup();
 }
