@@ -423,6 +423,10 @@ void SystemData::populateFolder(FolderData* folder, std::unordered_map<std::stri
 			// Don't loose time looking in downloaded_images, downloaded_videos & media folders
 			if (fn[0] == '.' || excludedFolders.find(fn) != excludedFolders.cend() || Utils::String::startsWith(fn, "downloaded_"))
 				continue;
+
+			// ArkOS: optionally skip subfolders under /ports (ScanPorts defaults to on)
+			if (!Settings::getInstance()->getBool("ScanPorts") && filePath.rfind("/ports") != std::string::npos)
+				continue;
 			
 			// Hardcoded optimisation : WiiU has so many files in content & meta directories
 			if (mMetadata.name == "wiiu" && (fn == "content" || fn == "meta"))

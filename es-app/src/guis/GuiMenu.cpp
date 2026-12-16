@@ -1233,6 +1233,7 @@ void GuiMenu::openDeveloperSettings()
 	s->addSaveFunc([optimizeVideo] { Settings::getInstance()->setBool("OptimizeVideo", optimizeVideo->getState()); });
 
 	s->addSwitch(_("USE FILESYSTEM CACHE"), "UseFileCache", true, [s] { Utils::FileSystem::FileSystemCache::reset(); });
+	s->addSwitch(_("Scan Ports folder on boot"), "ScanPorts", true, [s] { s->setVariable("reloadGames", true); });
 
 	s->onFinalize([s, window]
 	{

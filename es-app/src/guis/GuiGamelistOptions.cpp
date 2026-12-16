@@ -262,7 +262,8 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 			auto sysOptions = !mSystem->isGameSystem() || mSystem->isGroupSystem() ? srcSystem : mSystem;
 
 			bool showSystemOptions = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS) && (sysOptions->hasFeatures() || sysOptions->hasEmulatorSelection());
-			if (showSystemOptions)
+			bool hasKeyboardInfo = (file && file->hasKeyboardMapping()) || srcSystem->getKeyboardMapping().isValid();
+			if (showSystemOptions && hasKeyboardInfo)
 			{
 				mMenu.addGroup(_("OPTIONS"));
 
@@ -280,8 +281,6 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 						GuiMenu::editKeyboardMappings(mWindow, srcSystem, false);
 					});
 				}
-					
-				mMenu.addEntry(_("ADVANCED SYSTEM OPTIONS"), true, [this, sysOptions] { GuiMenu::popSystemConfigurationGui(mWindow, sysOptions); });
 			}
 		}
 	}
