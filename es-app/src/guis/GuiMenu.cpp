@@ -1134,6 +1134,7 @@ void GuiMenu::openDeveloperSettings()
 	s->addSaveFunc([optimizeVideo] { Settings::getInstance()->setBool("OptimizeVideo", optimizeVideo->getState()); });
 
 	s->addSwitch(_("USE FILESYSTEM CACHE"), "UseFileCache", true, [s] { Utils::FileSystem::FileSystemCache::reset(); });
+	s->addSwitch(_("Scan Ports folder on boot"), "ScanPorts", true, [s] { s->setVariable("reloadGames", true); });
 
 	s->onFinalize([s, window]
 	{
@@ -1435,6 +1436,41 @@ void GuiMenu::openSystemSettings()
 					ApiSystem::getInstance()->setTimezone(tzChoices->getSelected());
 			});
 		}
+	}
+	else if (Utils::FileSystem::exists("/usr/local/bin/timezones"))
+	{
+		std::string currentTimezone = SystemConf::getInstance()->get("system.timezone");
+		if (currentTimezone.empty())
+			currentTimezone = getShOutput("/usr/local/bin/timezones current");
+
+		auto trim = [](std::string v) {
+			static const char* ws = " \t\r\n";
+			auto b = v.find_first_not_of(ws);
+			if (b == std::string::npos)
+				return std::string();
+			auto e = v.find_last_not_of(ws);
+			return v.substr(b, e - b + 1);
+		};
+		currentTimezone = trim(currentTimezone);
+
+		auto tzChoices = std::make_shared<OptionListComponent<std::string> >(mWindow, _("TIMEZONE"), false);
+		std::string a;
+		for (std::stringstream ss(getShOutput("/usr/local/bin/timezones available")); getline(ss, a, ','); )
+		{
+			a = trim(a);
+			// The list script ends every entry with a comma; its trailing newline
+			// would otherwise become a blank entry.
+			if (a.empty())
+				continue;
+			tzChoices->add(a, a, currentTimezone == a);
+		}
+		s->addWithLabel(_("TIMEZONE"), tzChoices);
+		s->addSaveFunc([tzChoices]
+		{
+			const std::string selectedTimezone = tzChoices->getSelected();
+			system(("sudo ln -sf /usr/share/zoneinfo/" + selectedTimezone + " /etc/localtime").c_str());
+			SystemConf::getInstance()->set("system.timezone", selectedTimezone);
+		});
 	}
 
 	// Clock time format (14:42 or 2:42 pm)
