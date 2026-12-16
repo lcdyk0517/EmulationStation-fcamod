@@ -31,6 +31,8 @@
 #include "VolumeControl.h"
 #include <SDL_events.h>
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include "utils/Platform.h"
 #include "utils/FileSystemUtil.h"
 #include "resources/Font.h"
@@ -54,6 +56,7 @@
 #include "guis/arkos4clone/SdCardControl.h"
 #include "guis/arkos4clone/HotkeyConfig.h"
 #include "guis/arkos4clone/HardwareInfo.h"
+#include "guis/GuiArkOS4CloneSettings.h"
 #include "guis/GuiTools.h"
 #include "guis/GuiJoystickCalibration.h"
 #include "guis/GuiHotspot.h"
@@ -159,12 +162,58 @@ int runSystemCommand(const std::string& cmd, const std::string&, Window*)
 #define fake_gettext_resolution_max_1K  _("maximum 1920x1080")
 #define fake_gettext_resolution_max_640 _("maximum 640x480")
 
+static std::string getWifiStatusText()
+{
+	FILE* pipe = popen("rfkill list wifi 2>/dev/null | grep -i 'Soft blocked' | head -1", "r");
+	if (pipe) {
+		char buffer[256];
+		if (fgets(buffer, sizeof(buffer), pipe)) {
+			std::string result = Utils::String::trim(buffer);
+			pclose(pipe);
+			if (result.find("yes") != std::string::npos)
+				return "OFF";
+		} else {
+			pclose(pipe);
+		}
+	}
+
+	pipe = popen("nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null", "r");
+	if (pipe) {
+		char buffer[256];
+		std::string result;
+		while (fgets(buffer, sizeof(buffer), pipe))
+			result += buffer;
+		pclose(pipe);
+
+		if (result.find(":wlan") != std::string::npos ||
+			result.find(":p2p") != std::string::npos ||
+			result.find("wlan") != std::string::npos ||
+			result.find("p2p") != std::string::npos)
+			return "UP";
+	}
+
+	pipe = popen("cat /sys/class/net/wlan0/operstate 2>/dev/null", "r");
+	if (pipe) {
+		char buffer[256];
+		if (fgets(buffer, sizeof(buffer), pipe)) {
+			std::string operstate = Utils::String::trim(buffer);
+			pclose(pipe);
+			if (operstate == "up")
+				return "ON";
+		} else {
+			pclose(pipe);
+		}
+	}
+
+	return "ON";
+}
+
 GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(window, _("MAIN MENU").c_str())
 {
 	// MAIN MENU
 	bool isFullUI = !UIModeController::getInstance()->isUIModeKid() && !UIModeController::getInstance()->isUIModeKiosk();
 
-	addEntry(_("dArkOS3562 SETTINGS"), true, [this] { openDArkOSSettings(); }, "iconSystem");
+	addEntry(_("ARKOS4CLONE SETTINGS"), true, [this] { mWindow->pushGui(new GuiArkOS4CloneSettings(mWindow)); }, "iconSystem");
 
 	// KODI >
 	// GAMES SETTINGS >
@@ -193,7 +242,6 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 	{
 #if BATOCERA
 		addEntry(_("GAME SETTINGS").c_str(), true, [this] { openGamesSettings(); }, "iconGames");
-		addEntry(GuiControllersSettings::getControllersSettingsLabel(), true, [window] { GuiControllersSettings::openControllersSettings(window); }, "iconControllers");
 		addEntry(_("USER INTERFACE SETTINGS").c_str(), true, [this] { openUISettings(); }, "iconUI");
 		addEntry(_("GAME COLLECTION SETTINGS").c_str(), true, [this] { openCollectionSystemSettings(); }, "iconAdvanced");
 		addEntry(_("SOUND SETTINGS").c_str(), true, [this] { openSoundSettings(); }, "iconSound");
@@ -202,12 +250,6 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 			addEntry(_("NETWORK SETTINGS").c_str(), true, [this] { openNetworkSettings(); }, "iconNetwork");
 #else
 		addEntry(_("USER INTERFACE SETTINGS").c_str(), true, [this] { openUISettings(); }, "iconUI");
-
-		if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS))
-			addEntry(GuiControllersSettings::getControllersSettingsLabel(), true, [window] { GuiControllersSettings::openControllersSettings(window); }, "iconControllers");
-		else
-			addEntry(_("CONFIGURE INPUT"), true, [this] { openConfigInput(); }, "iconControllers");
-
 		addEntry(_("SOUND SETTINGS").c_str(), true, [this] { openSoundSettings(); }, "iconSound");
 		addEntry(_("GAME COLLECTION SETTINGS").c_str(), true, [this] { openCollectionSystemSettings(); }, "iconAdvanced");
 
@@ -233,6 +275,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 	addEntry(_("QUIT"), !Settings::getInstance()->getBool("ShowOnlyExit") || !Settings::getInstance()->getBool("ShowExit"), [this] { openQuitMenu(); }, "iconQuit");
 #else
 	addEntry(_("QUIT").c_str(), true, [this] { openQuitMenu(); }, "iconQuit");
+
+	addEntry(_("BAT") + ": " + std::string(getShOutput(R"(cat /tmp/battery.percent 2>/dev/null || cat /sys/class/power_supply/battery/capacity)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("WIFI") + ": " + getWifiStatusText(), false, [this] {  });
+	addEntry(_("Distro Version") + ": " + std::string(getShOutput(R"(cat /usr/share/plymouth/themes/text.plymouth | grep title | cut -c 7-50)")), false, [this] {  });
 #endif
 
 	addChild(&mMenu);
@@ -1030,6 +1075,60 @@ void GuiMenu::openDeveloperSettings()
 		}
 	});
 
+	auto invertPwrBtn = std::make_shared<SwitchComponent>(mWindow);
+	invertPwrBtn->setState(Settings::getInstance()->getBool("InvertPwrBtn"));
+	s->addWithDescription(_("SWITCH POWER BUTTON TAP TO OFF"), _("Swap the power button short-press action between suspend and power off."), invertPwrBtn);
+	s->addSaveFunc([invertPwrBtn]
+	{
+		if (Settings::getInstance()->setBool("InvertPwrBtn", invertPwrBtn->getState()))
+		{
+			if (invertPwrBtn->getState())
+				system("[ -z $(find /home/ark/.config/.SWAPPOWERANDSUSPEND) ] && touch /home/ark/.config/.SWAPPOWERANDSUSPEND");
+			else
+				system("rm -f /home/ark/.config/.SWAPPOWERANDSUSPEND");
+		}
+	});
+
+	auto gdepg = std::make_shared<OptionListComponent<std::string>>(mWindow, _("DEFAULT EMULATOR GOVERNOR"), false);
+	{
+		std::vector<std::string> ggovs = HardwareInfo::getAvailableGovernors();
+		if (ggovs.empty())
+			ggovs = { "performance", "ondemand", "powersave" };
+		std::string ggov = Settings::getInstance()->getString("GlobalPerformanceGovernor");
+		if (ggov.empty()) ggov = "performance";
+		bool found = false;
+		for (auto it = ggovs.cbegin(); it != ggovs.cend(); it++)
+		{
+			gdepg->add(*it, *it, ggov == *it);
+			if (ggov == *it) found = true;
+		}
+		if (!found) gdepg->selectFirstItem();
+	}
+	s->addWithLabel(_("DEFAULT EMULATOR GOVERNOR"), gdepg);
+	s->addSaveFunc([gdepg] { Settings::getInstance()->setString("GlobalPerformanceGovernor", gdepg->getSelected()); });
+
+	auto Tout = std::make_shared<OptionListComponent<std::string>>(mWindow, _("AUTO SUSPEND TIMEOUT (MINS)"), false);
+	{
+		std::vector<std::string> asuspend;
+		asuspend.push_back("Off");
+		for (int m = 5; m <= 60; m += 5) asuspend.push_back(std::to_string(m));
+		auto suspend = Settings::getInstance()->getString("AutoSuspendTimeout");
+		if (suspend.empty()) suspend = "Off";
+		for (auto it = asuspend.cbegin(); it != asuspend.cend(); it++)
+			Tout->add(*it, *it, suspend == *it);
+	}
+	s->addWithLabel(_("AUTO SUSPEND TIMEOUT (MINS)"), Tout);
+	s->addSaveFunc([Tout]
+	{
+		Settings::getInstance()->setString("AutoSuspendTimeout", Tout->getSelected());
+		if (Tout->changed())
+		{
+			system(("echo " + Tout->getSelected() + " > /home/ark/.config/.TIMEOUT").c_str());
+			if (Utils::FileSystem::exists("/usr/local/bin/auto_suspend_update.sh"))
+				system("/usr/local/bin/auto_suspend_update.sh");
+		}
+	});
+
 	auto invertLongPress = std::make_shared<SwitchComponent>(mWindow);
 	invertLongPress->setState(Settings::getInstance()->getBool("GameOptionsAtNorth"));
 	s->addWithDescription(_("ACCESS GAME OPTIONS WITH NORTH BUTTON"), _("Access game options with the North button instead of long-pressing South."), invertLongPress);
@@ -1435,6 +1534,41 @@ void GuiMenu::openSystemSettings()
 					ApiSystem::getInstance()->setTimezone(tzChoices->getSelected());
 			});
 		}
+	}
+	else if (Utils::FileSystem::exists("/usr/local/bin/timezones"))
+	{
+		std::string currentTimezone = SystemConf::getInstance()->get("system.timezone");
+		if (currentTimezone.empty())
+			currentTimezone = getShOutput("/usr/local/bin/timezones current");
+
+		auto trim = [](std::string v) {
+			static const char* ws = " \t\r\n";
+			auto b = v.find_first_not_of(ws);
+			if (b == std::string::npos)
+				return std::string();
+			auto e = v.find_last_not_of(ws);
+			return v.substr(b, e - b + 1);
+		};
+		currentTimezone = trim(currentTimezone);
+
+		auto tzChoices = std::make_shared<OptionListComponent<std::string>>(mWindow, _("TIMEZONE"), false);
+		std::string a;
+		for (std::stringstream ss(getShOutput("/usr/local/bin/timezones available")); getline(ss, a, ','); )
+		{
+			a = trim(a);
+			// The list script ends every entry with a comma; its trailing newline
+			// would otherwise become a blank entry.
+			if (a.empty())
+				continue;
+			tzChoices->add(a, a, currentTimezone == a);
+		}
+		s->addWithLabel(_("TIMEZONE"), tzChoices);
+		s->addSaveFunc([tzChoices]
+		{
+			const std::string selectedTimezone = tzChoices->getSelected();
+			system(("sudo ln -sf /usr/share/zoneinfo/" + selectedTimezone + " /etc/localtime").c_str());
+			SystemConf::getInstance()->set("system.timezone", selectedTimezone);
+		});
 	}
 
 	// Clock time format (14:42 or 2:42 pm)
@@ -3931,6 +4065,24 @@ void GuiMenu::openUISettings()
 	if (Utils::Platform::queryBatteryInformation().hasBattery)
 		s->addOptionList(_("SHOW BATTERY STATUS"), { { _("NO"), "" },{ _("ICON"), "icon" },{ _("ICON AND TEXT"), "text" } }, "ShowBattery", true);
 
+	auto wifiIcon = std::make_shared<SwitchComponent>(mWindow);
+	wifiIcon->setState(Settings::getInstance()->getBool("networkIcon"));
+	s->addWithLabel(_("SHOW WIFI ICON"), wifiIcon);
+	s->addSaveFunc([s, wifiIcon]
+	{
+		if (Settings::getInstance()->setBool("networkIcon", wifiIcon->getState()))
+			s->setVariable("reloadAll", true);
+	});
+
+	auto bluetoothIcon = std::make_shared<SwitchComponent>(mWindow);
+	bluetoothIcon->setState(Settings::getInstance()->getBool("bluetoothIcon"));
+	s->addWithLabel(_("SHOW BLUETOOTH ICON"), bluetoothIcon);
+	s->addSaveFunc([s, bluetoothIcon]
+	{
+		if (Settings::getInstance()->setBool("bluetoothIcon", bluetoothIcon->getState()))
+			s->setVariable("reloadAll", true);
+	});
+
 	s->addGroup(_("GAMELIST OPTIONS"));
 	s->addSwitch(_("SHOW FAVORITES ON TOP"), "FavoritesFirst", true, [s] { s->setVariable("reloadAll", true); });
 	s->addSwitch(_("SHOW HIDDEN FILES"), "ShowHiddenFiles", true, [s] { s->setVariable("reloadAll", true); });
@@ -3951,6 +4103,66 @@ void GuiMenu::openUISettings()
 	s->addOptionList(_("SHOW TAGS ICONS"), { { _("BEFORE NAME"), "auto" },{ _("AFTER NAME") , "1" },{ _("NO"), "2" } }, "ShowTags", true, [s] { s->setVariable("reloadAll", true); });
 	s->addOptionList(_("SHOW REGION FLAG"), { { _("NO"), "auto" },{ _("BEFORE NAME") , "1" },{ _("AFTER NAME"), "2" } }, "ShowFlags", true, [s] { s->setVariable("reloadAll", true); });
 	s->addSwitch(_("SHOW MANUAL ICON"), "ShowManualIcon", true, [s] { s->setVariable("reloadAll", true); });
+
+	// Game loading image (ArkOS4Clone launchers read these marker files)
+	auto GameLoadingImageMode = std::make_shared<OptionListComponent<std::string>>(mWindow, _("GAME LOADING IMAGE MODE"), false);
+	GameLoadingImageMode->addRange({ { _("PIC"), "pic" },{ _("ASCII"), "ascii" },{ _("GIF"), "gif" },{ _("VID"), "vid" },{ _("NONE"), "none" } }, Settings::getInstance()->getString("GameLoadingIMode"));
+	s->addWithLabel(_("GAME LOADING IMAGE MODE"), GameLoadingImageMode);
+	s->addSaveFunc([s, GameLoadingImageMode] {
+		if (GameLoadingImageMode->changed()) {
+			std::system("rm -f /home/ark/.config/.GameLoadingIMode*");
+			const std::string sel = GameLoadingImageMode->getSelected();
+			if (sel == "ascii")
+				std::system("touch /home/ark/.config/.GameLoadingIModeASCII");
+			else if (sel == "pic")
+				std::system("touch /home/ark/.config/.GameLoadingIModePIC");
+			else if (sel == "gif")
+				std::system("touch /home/ark/.config/.GameLoadingIModeGIF");
+			else if (sel == "vid")
+				std::system("touch /home/ark/.config/.GameLoadingIModeVID");
+			else
+				std::system("touch /home/ark/.config/.GameLoadingIModeNO");
+			Settings::getInstance()->setString("GameLoadingIMode", sel);
+		}
+	});
+
+	if (strstr(GameLoadingImageMode->getSelected().c_str(), "pic") || strstr(GameLoadingImageMode->getSelected().c_str(), "gif") || strstr(GameLoadingImageMode->getSelected().c_str(), "vid"))
+	{
+		if (strstr(GameLoadingImageMode->getSelected().c_str(), "pic"))
+		{
+			auto GameLoadingImage = std::make_shared<OptionListComponent<std::string>>(mWindow, _("GAME LOADING IMAGE"), false);
+			GameLoadingImage->addRange({ { _("DEFAULT"), "default" },{ _("MARQUEE"), "marquee" },{ _("IMAGE"), "image" },{ _("THUMB"), "thumb" } }, Settings::getInstance()->getString("GameLoadingImage"));
+			s->addWithLabel(_("GAME LOADING IMAGE"), GameLoadingImage);
+			s->addSaveFunc([s, GameLoadingImage] {
+				if (GameLoadingImage->changed()) {
+					std::system("rm -f /home/ark/.config/.LOADING_IMAGE*");
+					const std::string sel = GameLoadingImage->getSelected();
+					if (sel == "marquee")
+						std::system("touch /home/ark/.config/.LOADING_IMAGE_MARQUEE");
+					else if (sel == "image")
+						std::system("touch /home/ark/.config/.LOADING_IMAGE_IMAGE");
+					else if (sel == "thumb")
+						std::system("touch /home/ark/.config/.LOADING_IMAGE_THUMB");
+					Settings::getInstance()->setString("GameLoadingImage", sel);
+				}
+			});
+		}
+
+		auto ITime = std::make_shared<OptionListComponent<std::string>>(mWindow, _("GAME LOADING IMAGE DELAY (SECS)"), false);
+		std::vector<std::string> adelay;
+		adelay.push_back("1.5"); adelay.push_back("2"); adelay.push_back("2.5"); adelay.push_back("3");
+		adelay.push_back("3.5"); adelay.push_back("4"); adelay.push_back("4.5"); adelay.push_back("5");
+		auto delayStr = Settings::getInstance()->getString("ImagedelayTime");
+		if (delayStr.empty()) delayStr = "1.5";
+		for (auto it = adelay.cbegin(); it != adelay.cend(); it++)
+			ITime->add(*it, *it, delayStr == *it);
+		s->addWithLabel(_("GAME LOADING IMAGE DELAY (SECS)"), ITime);
+		s->addSaveFunc([ITime] {
+			Settings::getInstance()->setString("ImagedelayTime", ITime->getSelected());
+			if (ITime->changed())
+				std::system(("echo " + ITime->getSelected() + " > /home/ark/.config/.IMAGEDELAYTIME").c_str());
+		});
+	}
 
 	s->onFinalize([s, pthis, window]
 	{
@@ -4002,6 +4214,126 @@ void GuiMenu::openSoundSettings()
 		s->addWithLabel(_("MUSIC VOLUME"), musicVolume);
 
 		s->addSwitch(_("SHOW OVERLAY WHEN VOLUME CHANGES"), "VolumePopup", true);
+
+#if defined(__linux__)
+		// ALSA card / mixer selection (ArkOS4Clone audio stack)
+		auto audio_card = std::make_shared<OptionListComponent<std::string>>(mWindow, _("AUDIO CARD"), false);
+		std::vector<std::string> audio_cards;
+#ifdef _RPI_
+		audio_cards.push_back("local");
+		audio_cards.push_back("hdmi");
+		audio_cards.push_back("both");
+#endif
+		audio_cards.push_back("default");
+		audio_cards.push_back("sysdefault");
+		audio_cards.push_back("dmix");
+		audio_cards.push_back("hw");
+		audio_cards.push_back("plughw");
+		audio_cards.push_back("null");
+		if (Settings::getInstance()->getString("AudioCard") != "" &&
+		    std::find(audio_cards.begin(), audio_cards.end(), Settings::getInstance()->getString("AudioCard")) == audio_cards.end())
+			audio_cards.push_back(Settings::getInstance()->getString("AudioCard"));
+		for (auto ac = audio_cards.cbegin(); ac != audio_cards.cend(); ac++)
+			audio_card->add(*ac, *ac, Settings::getInstance()->getString("AudioCard") == *ac);
+		s->addWithLabel(_("AUDIO CARD"), audio_card);
+		s->addSaveFunc([audio_card] {
+			Settings::getInstance()->setString("AudioCard", audio_card->getSelected());
+			VolumeControl::getInstance()->deinit();
+			VolumeControl::getInstance()->init();
+		});
+
+		auto vol_dev = std::make_shared<OptionListComponent<std::string>>(mWindow, _("AUDIO DEVICE"), false);
+		std::vector<std::string> transitions;
+		transitions.push_back("PCM");
+		transitions.push_back("Speaker");
+		transitions.push_back("Master");
+		transitions.push_back("Digital");
+		transitions.push_back("Analogue");
+		if (Settings::getInstance()->getString("AudioDevice") != "" &&
+		    std::find(transitions.begin(), transitions.end(), Settings::getInstance()->getString("AudioDevice")) == transitions.end())
+			transitions.push_back(Settings::getInstance()->getString("AudioDevice"));
+		for (auto it = transitions.cbegin(); it != transitions.cend(); it++)
+			vol_dev->add(*it, *it, Settings::getInstance()->getString("AudioDevice") == *it);
+		s->addWithLabel(_("AUDIO DEVICE"), vol_dev);
+		s->addSaveFunc([vol_dev] {
+			Settings::getInstance()->setString("AudioDevice", vol_dev->getSelected());
+			VolumeControl::getInstance()->deinit();
+			VolumeControl::getInstance()->init();
+		});
+#endif
+	}
+
+	// Flip volume buttons (RGB10X / rk3326-rg351mp board)
+	if (Utils::FileSystem::exists("/boot/rk3326-rg351mp-linux.dtb"))
+	{
+		auto volBtns = std::make_shared<SwitchComponent>(mWindow);
+		volBtns->setState(Settings::getInstance()->getBool("InvertVolBtns"));
+		s->addWithLabel(_("FLIP VOLUME BUTTONS"), volBtns);
+		s->addSaveFunc([volBtns]
+		{
+			if (Settings::getInstance()->setBool("InvertVolBtns", volBtns->getState()))
+			{
+				if (Settings::getInstance()->getBool("InvertVolBtns") == 1)
+					system("[ -z $(find /home/ark/.config/.SWAPVOLUMEBUTTONS) ] && touch /home/ark/.config/.SWAPVOLUMEBUTTONS");
+				else
+					system("rm -f /home/ark/.config/.SWAPVOLUMEBUTTONS");
+			}
+		});
+	}
+
+	// Verbal battery warnings (ArkOS4Clone battery scripts read these marker files)
+	{
+		auto VerbalbatteryVoice = std::make_shared<OptionListComponent<std::string>>(mWindow, _("VERBAL BATTERY VOICE"), false);
+		VerbalbatteryVoice->addRange({ { _("MALE 1"), "male1" },{ _("MALE 2"), "male2" },{ _("FEMALE"), "female" } }, Settings::getInstance()->getString("VerbalBatteryVoice"));
+		s->addWithLabel(_("VERBAL BATTERY VOICE"), VerbalbatteryVoice);
+		s->addSaveFunc([s, VerbalbatteryVoice]
+		{
+			if (VerbalbatteryVoice->changed())
+			{
+				system("rm -f /home/ark/.config/.MBROLA_VOICE*");
+				if (VerbalbatteryVoice->getSelected() == "male2")
+					system("touch /home/ark/.config/.MBROLA_VOICE_MALE3");
+				else if (VerbalbatteryVoice->getSelected() == "female")
+					system("touch /home/ark/.config/.MBROLA_VOICE_FEMALE");
+				Settings::getInstance()->setString("VerbalBatteryVoice", VerbalbatteryVoice->getSelected());
+			}
+		});
+
+		auto VerbalbatteryStatus = std::make_shared<OptionListComponent<std::string>>(mWindow, _("VERBAL BATTERY WARNING"), false);
+		VerbalbatteryStatus->addRange({ { _("OFF"), "no" },{ _("ON"), "yes" } }, Settings::getInstance()->getString("VerbalBatteryWarning"));
+		s->addWithLabel(_("VERBAL BATTERY WARNING"), VerbalbatteryStatus);
+		s->addSaveFunc([s, VerbalbatteryStatus]
+		{
+			if (VerbalbatteryStatus->changed())
+			{
+				if (VerbalbatteryStatus->getSelected() == "no")
+					system("[ -z $(find /home/ark/.config/.NOVERBALBATTERYWARNING) ] && touch /home/ark/.config/.NOVERBALBATTERYWARNING");
+				else
+					system("rm -f /home/ark/.config/.NOVERBALBATTERYWARNING");
+				Settings::getInstance()->setString("VerbalBatteryWarning", VerbalbatteryStatus->getSelected());
+			}
+		});
+
+		auto Thold = std::make_shared<OptionListComponent<std::string>>(mWindow, _("VERBAL BATTERY WARNING THRESHOLD (%)"), false);
+		std::vector<std::string> athreshold;
+		athreshold.push_back("Default");
+		for (int t = 5; t <= 50; t += 5) athreshold.push_back(std::to_string(t));
+		auto threshold = Settings::getInstance()->getString("VerbalBatteryThreshold");
+		if (threshold.empty()) threshold = "Default";
+		for (auto it = athreshold.cbegin(); it != athreshold.cend(); it++)
+			Thold->add(*it, *it, threshold == *it);
+		s->addWithLabel(_("VERBAL BATTERY WARNING THRESHOLD (%)"), Thold);
+		s->addSaveFunc([Thold]
+		{
+			Settings::getInstance()->setString("VerbalBatteryThreshold", Thold->getSelected());
+			if (Thold->changed())
+			{
+				if (Thold->getSelected() == "Default")
+					system("rm -f /home/ark/.config/.CUSTOM_BATT_LIFE_WARNING");
+				else
+					system(("echo " + Thold->getSelected() + " > /home/ark/.config/.CUSTOM_BATT_LIFE_WARNING").c_str());
+			}
+		});
 	}
 
 	s->addGroup(_("MUSIC"));

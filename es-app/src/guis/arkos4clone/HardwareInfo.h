@@ -42,8 +42,11 @@ namespace HardwareInfo
     void toggleZramAutoStart(bool enable, const std::string& size = "1024M", const std::string& compAlgo = "zstd", bool zramEnabled = true);
     void saveZramConfig(const std::string& size, const std::string& compAlgo, bool enabled = true);
 
-    // SD card (device: "mmcblk0" / "mmcblk1")
+    // View Info
+    std::string getSdCardSpeed(const std::string& device);
     std::string getSdCardName(const std::string& device = "mmcblk1");
+    std::string getCpuBinning();
+    std::string getCpuTemp();
 }
 
 #endif // ES_APP_GUIS_ARKOS4CLONE_HARDWAREINFO_H

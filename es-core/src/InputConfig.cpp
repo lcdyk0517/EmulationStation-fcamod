@@ -204,7 +204,26 @@ bool InputConfig::isMappedTo(const std::string& name, Input input, bool reversed
 {
 	Input comp;
 	if (!getInputByName(name, &comp))
-		return false;
+	{
+		// Legacy ArkOS4Clone es_input.cfg names (pre-batocera)
+		if (name == "l2")
+			getInputByName("lefttrigger", &comp);
+		else if (name == "r2")
+			getInputByName("righttrigger", &comp);
+		else if (name == "l3")
+			getInputByName("leftthumb", &comp);
+		else if (name == "r3")
+			getInputByName("rightthumb", &comp);
+		else if (name == "pageup")
+			getInputByName("leftshoulder", &comp);
+		else if (name == "pagedown")
+			getInputByName("rightshoulder", &comp);
+		else if (name == "hotkey")
+			getInputByName("system_hk", &comp);
+
+		if (!comp.configured)
+			return false;
+	}
 
 	if (reversedAxis)
 		comp.value *= -1;
@@ -226,16 +245,20 @@ bool InputConfig::isMappedTo(const std::string& name, Input input, bool reversed
 bool InputConfig::isMappedLike(const std::string& name, Input input)
 {
 	if (name == "left")
-		return isMappedTo("left", input) || isMappedTo("joystick1left", input);
+		return isMappedTo("left", input) || isMappedTo("joystick1left", input) ||
+			isMappedTo("leftanalogleft", input) || isMappedTo("rightanalogleft", input);
 
 	if (name == "right")
-		return isMappedTo("right", input) || isMappedTo("joystick1left", input, true);
+		return isMappedTo("right", input) || isMappedTo("joystick1left", input, true) ||
+			isMappedTo("leftanalogright", input) || isMappedTo("rightanalogright", input);
 
 	if (name == "up")
-		return isMappedTo("up", input) || isMappedTo("joystick1up", input);
+		return isMappedTo("up", input) || isMappedTo("joystick1up", input) ||
+			isMappedTo("leftanalogup", input) || isMappedTo("rightanalogup", input);
 
 	if (name == "down")
-		return isMappedTo("down", input) || isMappedTo("joystick1up", input, true);
+		return isMappedTo("down", input) || isMappedTo("joystick1up", input, true) ||
+			isMappedTo("leftanalogdown", input) || isMappedTo("rightanalogdown", input);
 
 	return isMappedTo(name, input);
 }

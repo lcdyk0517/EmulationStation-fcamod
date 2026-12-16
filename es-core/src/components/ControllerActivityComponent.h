@@ -18,8 +18,11 @@ public:
 		CONTROLLERS = 1,
 		BATTERY = 2,
 		NETWORK = 4,
-		PLANEMODE = 8
+		PLANEMODE = 8,
+		BLUETOOTH = 16
 	};
+
+	using BatteryStateCallback = std::function<void(int level, bool charging)>;
 
 	ControllerActivityComponent(Window* window);
 	~ControllerActivityComponent();
@@ -45,6 +48,10 @@ public:
 	void setHotkeyColor(unsigned int color) { mHotkeyColor = color; }
 	
 	bool hasBattery() { return mBatteryInfo.hasBattery; }
+
+	void setBatteryStateCallback(BatteryStateCallback callback) { mBatteryStateCallback = callback; }
+	void refreshNetworkState() { updateNetworkInfo(); }
+	void startFastNetworkCheck();
 
 	void OnWatcherChanged(IWatcher* component) override;
 
@@ -103,14 +110,33 @@ protected:
 
 protected:
 	// Network info
+	void updateNetworkInfo();
+	void updateBluetoothInfo();
+
 	std::shared_ptr<TextureResource> mNetworkImage;	
-    std::shared_ptr<TextureResource> mPlanemodeImage;
+	std::shared_ptr<TextureResource> mNetworkActiveImage;
+	std::shared_ptr<TextureResource> mNetworkOffImage;
+	std::shared_ptr<TextureResource> mNetworkShareImage;
+	std::shared_ptr<TextureResource> mNetworkServiceImage;
+	std::shared_ptr<TextureResource> mPlanemodeImage;
 	bool mNetworkConnected;
-  	bool mPlanemodeEnabled;
+	bool mPlanemodeEnabled;
+	int mNetworkState;
+	int mNetworkCheckTime;
+	int mWifiFlagThrottle;
+
+	std::shared_ptr<TextureResource> mBluetoothImage;
+	std::shared_ptr<TextureResource> mBluetoothActiveImage;
+	std::shared_ptr<TextureResource> mBluetoothOffImage;
+	int mBluetoothState;
+	int mBluetoothCheckTime;
+	int mBtFlagThrottle;
 
 protected:
 	// Battery info
 	int mBatteryTextX;
+	int mBatteryCheckTime;
+	BatteryStateCallback mBatteryStateCallback;
 
 	Utils::Platform::BatteryInformation mBatteryInfo;
 	Utils::Platform::BatteryInformation mWatchedBatteryInfo;

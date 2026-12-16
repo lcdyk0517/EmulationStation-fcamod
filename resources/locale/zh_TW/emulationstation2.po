@@ -956,7 +956,7 @@ msgid "SYSTEM DISK USAGE"
 msgstr "系統磁碟用量"
 
 msgid "DISK USAGE"
-msgstr ""
+msgstr "磁碟使用量"
 
 msgid "VIDEO DRIVER"
 msgstr "影像驅動程式"
@@ -1693,7 +1693,7 @@ msgid "FAST"
 msgstr ""
 
 msgid "STANDARD"
-msgstr ""
+msgstr "標準"
 
 msgid "LONG LIFE"
 msgstr ""
@@ -2306,10 +2306,10 @@ msgid "WIFI"
 msgstr ""
 
 msgid "ONLINE TOOLS"
-msgstr ""
+msgstr "線上工具"
 
 msgid "RETROARCH SAVE SETTINGS"
-msgstr ""
+msgstr "RetroArch 存檔設定"
 
 msgid "DISPLAY SETTINGS"
 msgstr "顯示器設定"
@@ -2321,46 +2321,46 @@ msgid "INPUT CONTROL"
 msgstr ""
 
 msgid "JOYSTICK LED"
-msgstr ""
+msgstr "搖桿燈"
 
 msgid "POWER LED"
-msgstr ""
+msgstr "電源燈"
 
 msgid "BATTERYPLUS"
-msgstr ""
+msgstr "BATTERYPLUS"
 
 msgid "FAN CONTROL"
 msgstr ""
 
 msgid "PERFORMANCE SETTINGS"
-msgstr ""
+msgstr "效能設定"
 
 msgid "ZRAM"
 msgstr ""
 
 msgid "ROMS SD CARD"
-msgstr ""
+msgstr "遊戲 SD 卡切換"
 
 msgid "CHOOSE SAVE BEFORE LAUNCH"
-msgstr ""
+msgstr "進遊戲前選擇存檔"
 
 msgid "Show RetroArch save state selection before launching a game."
-msgstr ""
+msgstr "啟動遊戲前顯示 RetroArch 存檔選擇。"
 
 msgid "AUTO LOAD SAVE"
-msgstr ""
+msgstr "自動載入存檔"
 
 msgid "Load quick save state automatically on game launch."
-msgstr ""
+msgstr "啟動遊戲時自動載入快速存檔。"
 
 msgid "AUTO SAVE STATE"
-msgstr ""
+msgstr "自動儲存存檔"
 
 msgid "Save quick save state automatically when exiting a game."
-msgstr ""
+msgstr "退出遊戲時自動儲存快速存檔。"
 
 msgid "ENABLE WIFI"
-msgstr ""
+msgstr "啟用 Wi-Fi"
 
 msgid "WIFI LIST"
 msgstr ""
@@ -2369,67 +2369,67 @@ msgid "HOTSPOT MANAGEMENT"
 msgstr ""
 
 msgid "NOT DETECTED"
-msgstr ""
+msgstr "未偵測到"
 
 msgid "DETECTED"
-msgstr ""
+msgstr "已偵測到"
 
 msgid "MOUNTED"
-msgstr ""
+msgstr "已掛載"
 
 msgid "NOT MOUNTED"
-msgstr ""
+msgstr "未掛載"
 
 msgid "SD CARD 2"
-msgstr ""
+msgstr "SD 卡 2"
 
 msgid "SD1 + SD2 (DUAL)"
-msgstr ""
+msgstr "SD1 + SD2 (雙卡)"
 
 msgid "SD2 ONLY"
-msgstr ""
+msgstr "僅 SD2"
 
 msgid "MAIN SD (SD1)"
-msgstr ""
+msgstr "主卡 (SD1)"
 
 msgid "CURRENT MODE"
-msgstr ""
+msgstr "目前模式"
 
 msgid "ARE YOU SURE YOU WANT TO SWITCH THE ROMS SOURCE?"
-msgstr ""
+msgstr "確定要切換遊戲來源嗎？"
 
 msgid "EMULATIONSTATION WILL RELOAD"
-msgstr ""
+msgstr "EmulationStation 將會重新載入"
 
 msgid "USE MAIN SD CARD (SD1)"
-msgstr ""
+msgstr "僅使用主卡 (SD1)"
 
 msgid "USE SD2 CARD ONLY"
-msgstr ""
+msgstr "僅使用 SD2 卡"
 
 msgid "READ SD1 AND SD2 (DUAL)"
-msgstr ""
+msgstr "同時讀取 SD1 和 SD2 (雙卡)"
 
 msgid "SD2 CARD NOT DETECTED"
-msgstr ""
+msgstr "未偵測到 SD2 卡"
 
 msgid "MOUNTING SD2 CARD..."
-msgstr ""
+msgstr "正在掛載 SD2 卡..."
 
 msgid "COULD NOT MOUNT SD2 CARD"
-msgstr ""
+msgstr "無法掛載 SD2 卡"
 
 msgid "FAILED TO PREPARE SD2 CARD"
 msgstr ""
 
 msgid "SD2 CARD IS EMPTY"
-msgstr ""
+msgstr "SD2 卡為空"
 
 msgid "FAILED TO APPLY SYSTEM CONFIG"
-msgstr ""
+msgstr "套用系統設定失敗"
 
 msgid "MODE ALREADY ACTIVE"
-msgstr ""
+msgstr "該模式已生效"
 
 msgid "LED LIGHTING"
 msgstr ""
@@ -2441,25 +2441,25 @@ msgid "LED BRIGHTNESS"
 msgstr "LED亮度"
 
 msgid "ZRAM SIZE"
-msgstr ""
+msgstr "ZRAM 大小"
 
 msgid "ZRAM ALGORITHM"
 msgstr ""
 
 msgid "ZRAM AUTO START"
-msgstr ""
+msgstr "ZRAM 開機自啟"
 
 msgid "CPU MAX FREQ"
-msgstr ""
+msgstr "CPU 最大頻率"
 
 msgid "CPU CORES"
-msgstr ""
+msgstr "CPU 核心"
 
 msgid "GPU MAX FREQ"
-msgstr ""
+msgstr "GPU 最大頻率"
 
 msgid "DMC MAX FREQ"
-msgstr ""
+msgstr "DMC 最大頻率"
 
 msgid "LOADER MANAGEMENT"
 msgstr ""
@@ -2491,7 +2491,7 @@ msgid "YES, WRITE"
 msgstr ""
 
 msgid "Done."
-msgstr ""
+msgstr "完成。"
 
 msgid "NO BACKUP"
 msgstr ""
@@ -2513,70 +2513,70 @@ msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"
-msgstr ""
+msgstr "搖桿設置"
 
 msgid "DEAD ZONE VALUE"
-msgstr ""
+msgstr "死區值"
 
 msgid "CUSTOM DEAD ZONE"
-msgstr ""
+msgstr "自定義死區"
 
 msgid "ENTER DEAD ZONE VALUE (10-1800)"
-msgstr ""
+msgstr "輸入死區值 (10-1800)"
 
 msgid "VALUE OUT OF RANGE"
-msgstr ""
+msgstr "數值超出範圍"
 
 msgid "SWAP A/B"
-msgstr ""
+msgstr "A/B鍵互換"
 
 msgid "SWAP X/Y"
-msgstr ""
+msgstr "X/Y鍵互換"
 
 msgid "LINEAR TRIGGERS"
 msgstr ""
 
 msgid "JOYSTICK CALIBRATION"
-msgstr ""
+msgstr "搖桿校準"
 
 msgid "POWER"
 msgstr ""
 
 msgid "STATUS"
-msgstr ""
+msgstr "狀態"
 
 msgid "MODE"
 msgstr "模式"
 
 msgid "BATTERY INFO"
-msgstr ""
+msgstr "電池資訊"
 
 msgid "ENABLE BATTERYPLUS"
-msgstr ""
+msgstr "啟用 BATTERYPLUS"
 
 msgid "BATTERY MODE"
-msgstr ""
+msgstr "電池模式"
 
 msgid "BatteryPlus Mode"
-msgstr ""
+msgstr "BatteryPlus模式"
 
 msgid "Driver Mode"
-msgstr ""
+msgstr "驅動模式"
 
 msgid "DELETE USAGE RECORDS"
-msgstr ""
+msgstr "刪除使用記錄"
 
 msgid "DELETE ALL BATTERY USAGE RECORDS? THIS WILL RESET CALIBRATION."
-msgstr ""
+msgstr "刪除所有電池使用記錄？這將重置校準資料。"
 
 msgid "RECORDS DELETED. SERVICE RESTARTED."
-msgstr ""
+msgstr "記錄已刪除，服務已重啟。"
 
 msgid "BATTERY THRESHOLD"
 msgstr ""
 
 msgid "Off"
-msgstr ""
+msgstr "關閉"
 
 msgid "GLOBAL HOTKEYS"
 msgstr ""
@@ -2624,7 +2624,7 @@ msgid "R1"
 msgstr ""
 
 msgid "HOTKEY"
-msgstr ""
+msgstr "熱鍵"
 
 msgid "A"
 msgstr ""
@@ -2654,31 +2654,31 @@ msgid "SWITCH TO INTERNAL PANEL AND REBOOT?"
 msgstr ""
 
 msgid "DISPLAY"
-msgstr ""
+msgstr "顯示"
 
 msgid "SHOW OVERLAY WHEN BRIGHTNESS CHANGES"
-msgstr ""
+msgstr "亮度變更時顯示疊加圖示"
 
 msgid "COLOR TEMPERATURE"
 msgstr ""
 
 msgid "PANEL CONTRAST"
-msgstr ""
+msgstr "螢幕對比度"
 
 msgid "PANEL BLACK LEVEL"
 msgstr ""
 
 msgid "PANEL SATURATION"
-msgstr ""
+msgstr "螢幕飽和度"
 
 msgid "PANEL HUE"
-msgstr ""
+msgstr "螢幕色調"
 
 msgid "PANEL VERSION"
-msgstr ""
+msgstr "面板版本"
 
 msgid "PANEL ID"
-msgstr ""
+msgstr "面板 ID"
 
 msgid "RESET TO DEFAULTS"
 msgstr ""
@@ -2711,7 +2711,7 @@ msgid "ENABLE PLANE MODE"
 msgstr "啟用飛行模式"
 
 msgid "RESTART EMULATIONSTATION"
-msgstr ""
+msgstr "重新啟動 EmulationStation"
 
 msgid "REALLY RESTART?"
 msgstr "確定要重新啟動嗎?"
@@ -3156,7 +3156,7 @@ msgid "UNABLE TO ACTIVATE RETROACHIEVEMENTS:"
 msgstr "無法啟用 RETROACHIEVEMENTS："
 
 msgid "CURRENT"
-msgstr ""
+msgstr "當前"
 
 msgid "WIFI INTERFACE"
 msgstr ""
@@ -3168,10 +3168,10 @@ msgid "INPUT MANUALLY"
 msgstr "手動輸入"
 
 msgid "WIFI SSID"
-msgstr ""
+msgstr "Wi-Fi SSID (網路名稱)"
 
 msgid "CONNECTION FAILED"
-msgstr ""
+msgstr "連線失敗"
 
 msgid "HOTSPOT FAILED"
 msgstr ""
@@ -3234,22 +3234,22 @@ msgid "SEARCHING WI-FI NETWORKS"
 msgstr "搜尋 WI-FI 網路"
 
 msgid "STEP 2: ROTATE BOTH STICKS FULL RANGE SLOWLY"
-msgstr ""
+msgstr "步驟2：緩慢旋轉兩個搖桿到最大範圍"
 
 msgid "PRESS OK TO START"
-msgstr ""
+msgstr "按OK開始"
 
 msgid "CALIBRATION COMPLETE!"
-msgstr ""
+msgstr "校準完成！"
 
 msgid "STEP 1: KEEP BOTH STICKS COMPLETELY STILL"
-msgstr ""
+msgstr "步驟1：保持兩個搖桿完全靜止"
 
 msgid "CENTER SAMPLING COMPLETE!"
-msgstr ""
+msgstr "中心採樣完成！"
 
 msgid "PRESS OK TO START RANGE CALIBRATION"
-msgstr ""
+msgstr "按OK開始範圍校準"
 
 msgid "KEYBOARDTOPADS"
 msgstr ""
@@ -3543,13 +3543,13 @@ msgid "SAVESTATE MANAGER"
 msgstr "即時存檔管理員"
 
 msgid "QUICK SAVE"
-msgstr ""
+msgstr "快速存檔"
 
 msgid "SLOT"
 msgstr "檔案槽"
 
 msgid "START FROM BEGINNING"
-msgstr ""
+msgstr "從頭開始"
 
 msgid "COPY TO FREE SLOT"
 msgstr "複製到空檔案槽"
@@ -3849,7 +3849,7 @@ msgid "ENABLE LED"
 msgstr ""
 
 msgid "LED MODE"
-msgstr ""
+msgstr "LED 模式"
 
 msgid "STATIC"
 msgstr ""
@@ -3864,7 +3864,7 @@ msgid "PULSE"
 msgstr ""
 
 msgid "BATTERY"
-msgstr ""
+msgstr "電池"
 
 msgid "BATTERY LEVELS"
 msgstr ""
@@ -4228,7 +4228,7 @@ msgid "SHUT DOWN"
 msgstr ""
 
 msgid "LATER"
-msgstr ""
+msgstr "稍後"
 
 msgid "check the system/logs directory"
 msgstr ""
@@ -4381,7 +4381,7 @@ msgid "ROMM LIBRARY"
 msgstr ""
 
 msgid "CANCELLED"
-msgstr ""
+msgstr "已取消"
 
 msgid "SYNC INTERRUPTED"
 msgstr ""
@@ -4524,10 +4524,10 @@ msgid "tags"
 msgstr ""
 
 msgid "Sort name"
-msgstr ""
+msgstr "排序名稱"
 
 msgid "enter game sort name"
-msgstr ""
+msgstr "輸入遊戲排序名稱"
 
 msgid "emulator"
 msgstr "模擬器"
@@ -4863,13 +4863,13 @@ msgid "GAME DRIVE DETECTED"
 msgstr ""
 
 msgid "DEVICE"
-msgstr ""
+msgstr "裝置"
 
 msgid "MODEL"
 msgstr ""
 
 msgid "SIZE"
-msgstr ""
+msgstr "大小"
 
 msgid "MOUNT"
 msgstr ""
@@ -5327,3 +5327,1902 @@ msgstr ""
 
 #~ msgid "HAS MEDIAS"
 #~ msgstr "含有媒體"
+
+msgid "Scan Ports folder on boot"
+msgstr "開機時掃描 Ports 資料夾"
+
+msgid "GOVERNOR"
+msgstr "調度模式"
+
+msgid "WIFI ENABLED"
+msgstr "WiFi 已啟用"
+
+msgid "Default Emulator Governor"
+msgstr "預設模擬器調節模式"
+
+msgid "Auto Suspend Timeout (mins)"
+msgstr "自動休眠逾時（分鐘）"
+
+msgid "PERFORMANCE"
+msgstr "效能"
+
+msgid "ONDEMAND"
+msgstr "依需求調整"
+
+msgid "POWERSAVE"
+msgstr "省電"
+
+msgid "GAME LOADING IMAGE MODE"
+msgstr "遊戲啟動圖片模式"
+
+msgid "DISPLAY SETTINGS AND INFO"
+msgstr "顯示設定與資訊"
+
+msgid "PANEL BRIGHTNESS"
+msgstr "螢幕亮度"
+
+msgid "SCAN PORTS FOLDER ON BOOT"
+msgstr "開機時掃描 Ports 資料夾"
+
+msgid "GAME LOADING IMAGE"
+msgstr "遊戲載入圖片"
+
+msgid "GAME LOADING IMAGE DELAY (SECS)"
+msgstr "遊戲載入圖片延遲（秒）"
+
+msgid "VERBAL BATTERY VOICE"
+msgstr "電池語音提示"
+
+msgid "VERBAL BATTERY WARNING"
+msgstr "電池語音警告"
+
+msgid "MALE 1"
+msgstr "男聲 1"
+
+msgid "MALE 2"
+msgstr "男聲 2"
+
+msgid "FEMALE"
+msgstr "女聲"
+
+msgid "PUBLISHER / DEVELOPER"
+msgstr "發行商 / 開發商"
+
+msgid "FORGET A BLUETOOTH CONTROLLER"
+msgstr "忘記藍牙控制器"
+
+msgid "CONTROLLERS LINKS HAVE BEEN DELETED."
+msgstr "控制器連結已刪除。"
+
+msgid "MANUAL INPUT"
+msgstr "手動輸入"
+
+msgid "NO WIFI NETWORKS FOUND"
+msgstr "找不到 Wi-Fi 網路"
+
+msgid "SEARCHING WIFI NETWORKS"
+msgstr "正在搜尋 Wi-Fi 網路"
+
+msgid "SCRAPE THESE GAMES"
+msgstr "搜括這些遊戲的資料"
+
+msgid "All Games"
+msgstr "所有遊戲"
+
+msgid "Only missing medias"
+msgstr "僅限缺少的媒體"
+
+msgid "FILTER"
+msgstr "篩選"
+
+msgid "SCRAPE THESE SYSTEMS"
+msgstr "搜括這些系統的資料"
+
+msgid "WARNING: SOME OF YOUR SELECTED SYSTEMS DO NOT HAVE A PLATFORM SET. RESULTS MAY BE EVEN MORE INACCURATE THAN USUAL!\nCONTINUE ANYWAY?"
+msgstr "手柄測試警告：您選擇的部分系統未設定平台。結果可能會比平常更不準確！\n仍要繼續嗎？"
+
+msgid "SCRAPING IS RUNNING. DO YOU WANT TO STOP IT ?"
+msgstr "正在搜括資料。您要停止嗎？"
+
+msgid "AN ERROR OCCURED"
+msgstr "發生錯誤"
+
+msgid "THIS GAME HAS NO ACHIEVEMENT YET"
+msgstr "此遊戲尚無成就"
+
+msgid "Achievements won"
+msgstr "已獲得成就"
+
+msgid "INSTALL BATOCERA"
+msgstr "安裝 Batocera"
+
+msgid "ARE YOU SURE ?"
+msgstr "您確定嗎？"
+
+msgid "CREATE NEW CUSTOM COLLECTION FROM THEME"
+msgstr "從主題建立新的自訂收藏"
+
+msgid "SELECT THEME FOLDER"
+msgstr "選擇主題資料夾"
+
+msgid "BY HARDWARE TYPE"
+msgstr "依硬體類型"
+
+msgid "GROUP UNTHEMED CUSTOM COLLECTIONS"
+msgstr "將無主題的自訂收藏群組"
+
+msgid "UPDATE GAMES LISTS"
+msgstr "更新遊戲列表"
+
+msgid "SELECT THEMES TO INSTALL / REMOVE"
+msgstr "選擇要安裝/移除的主題"
+
+msgid "GAME MEDIAS"
+msgstr "遊戲媒體"
+
+msgid "CURRENT CORE IS NOT COMPATIBLE"
+msgstr "目前核心不相容"
+
+msgid "REQUIRED CORE"
+msgstr "所需核心"
+
+msgid "VIEW GAME ACHIEVEMENTS"
+msgstr "檢視遊戲成就"
+
+msgid "SAVE SNAPSHOTS"
+msgstr "儲存即時存檔"
+
+msgid "START NETPLAY HOST"
+msgstr "啟動 Netplay 主機"
+
+msgid "SET PLAYER PASSWORD"
+msgstr "設定玩家密碼"
+
+msgid "SET VIEWER PASSWORD"
+msgstr "設定觀看者密碼"
+
+msgid "EDIT PAD TO KEYBOARD CONFIGURATION"
+msgstr "編輯 Pad to Keyboard 設定"
+
+msgid "CREATE PAD TO KEYBOARD CONFIGURATION"
+msgstr "建立 Pad to Keyboard 設定"
+
+msgid "THIS FUNCTION IS DISABLED WHEN SCRAPING IS RUNNING"
+msgstr "搜括資料時此功能停用"
+
+msgid "ARE YOU SURE YOU WANT TO DELETE THIS ITEM ?"
+msgstr "您確定要刪除此項目嗎？"
+
+msgid "ZOOM-"
+msgstr "縮小-"
+
+msgid "ZOOM+"
+msgstr "放大+"
+
+msgid "disabled"
+msgstr "已停用"
+
+msgid "SCANLINES"
+msgstr "掃描線"
+
+msgid "RETRO"
+msgstr "復古"
+
+msgid "enhanced"
+msgstr "增強"
+
+msgid "CURVATURE"
+msgstr "曲面"
+
+msgid "ZFAST"
+msgstr "ZFAST"
+
+msgid "FLATTEN-GLOW"
+msgstr "FLATTEN-GLOW"
+
+msgid "RGA SCALING"
+msgstr "RGA 縮放"
+
+msgid "EMUELEC SETTINGS"
+msgstr "EmuELEC 設定"
+
+msgid "GAMES SETTINGS"
+msgstr "遊戲設定"
+
+msgid "CONTROLLERS SETTINGS"
+msgstr "控制器設定"
+
+msgid "UI SETTINGS"
+msgstr "介面設定"
+
+msgid "THIS OPTION IS FOR CONFIGURING EXTERNAL CONTROLLERS"
+msgstr "此選項用於配置外部控制器"
+
+msgid "NOT REMAPPING THE BUILT-IN CONTROLS"
+msgstr "不是重新映射內置按鍵"
+
+msgid "DO YOU WANT TO CONTINUE?"
+msgstr "是否繼續？"
+
+msgid "INFORMATIONS"
+msgstr "資訊"
+
+msgid "UNLOCK UI MODE"
+msgstr "解鎖介面模式"
+
+msgid "You are about to set EmuELEC resolution to:"
+msgstr "您即將將 EmuELEC 解析度設定為："
+
+msgid "Do you want to proceed ?"
+msgstr "您要繼續嗎？"
+
+msgid "A REBOOT OF THE SYSTEM IS REQUIRED TO APPLY THE NEW CONFIGURATION"
+msgstr "需要重新啟動系統以套用新設定"
+
+msgid "STATUS LED"
+msgstr "狀態 LED"
+
+msgid "audio device"
+msgstr "音訊裝置"
+
+msgid "ENABLE BLUETOOTH"
+msgstr "啟用藍牙"
+
+msgid "ENABLE SSH"
+msgstr "啟用 SSH 伺服器"
+
+msgid "START AT BOOT"
+msgstr "開機時啟動"
+
+msgid "SHOW RETROARCH FPS"
+msgstr "顯示 RetroArch FPS"
+
+msgid "ENABLE RA SPLASH"
+msgstr "啟用 RA 啟動畫面"
+
+msgid "ALWAYS SHOW BOOT VIDEO"
+msgstr "總是顯示開機影片"
+
+msgid "DEFAULT Youtube WORD"
+msgstr "預設 YouTube 搜尋字詞"
+
+msgid "AUTO CONFIG ADVANCEMAME GAMEPAD"
+msgstr "自動設定 AdvanceMAME 遊戲手把"
+
+msgid "RETROARCH MENU"
+msgstr "RetroArch 選單"
+
+msgid "DANGER ZONE"
+msgstr "危險區域（請小心操作！）"
+
+msgid "1.4ghz"
+msgstr "1.4 GHz"
+
+msgid "OGA OC is HIGHLY experimental, you may encounter random lockups or your device might not boot anymore. \n"
+msgstr "手柄測試OGA 超頻具有高度實驗性，您可能會遇到隨機當機或裝置無法再開機的情況。\n"
+
+msgid "In case you cannot boot anymore, create an empty file called \"no_oc.oga\" on the boot (EMUELEC) partition.\n\n"
+msgstr "手柄測試如果無法再開機，請在開機 (EMUELEC) 分割區建立一個名為 \"no_oc.oga\" 的空檔案。\n\n"
+
+msgid "There is also the posibility of SD card file corruption!!! Only enable OC if you agree to the risks!\n\n"
+msgstr "手柄測試此設定存在 SD 卡檔案損毀的可能性！！！只有在您同意承擔風險的情況下才啟用超頻！\n\n"
+
+msgid "BACKUP EMUELEC CONFIGS"
+msgstr "備份 EmuELEC 設定"
+
+msgid "WARNING THIS WILL RESTART EMULATIONSTATION!\n\nAFTER THE SCRIPT IS DONE REMEMBER TO COPY THE FILE /storage/roms/backup/ee_backup_config.tar.gz TO SOME PLACE SAFE OR IT WILL BE DELETED ON NEXT REBOOT!\n\nBACKUP CURRENT CONFIG AND RESTART?"
+msgstr "手柄測試警告：這將重新啟動 EmulationStation！\n\n完成後，請記得將檔案 /storage/roms/backup/ee_backup_config.tar.gz 備份到安全的地方，否則下次重新開機時將被刪除！\n\n備份目前設定並重新啟動？"
+
+msgid "RESET EMUELEC SCRIPTS AND BINARIES TO DEFAULT"
+msgstr "將 EmuELEC 腳本與執行檔重設為預設值"
+
+msgid "WARNING: SYSTEM WILL RESET SCRIPTS AND BINARIES !\nUPDATE, DOWNLOADS, THEMES, BLUETOOTH PAIRINGS AND ROMS FOLDER WILL NOT BE AFFECTED.\n\nRESET SCRIPTS AND BINARIES TO DEFAULT AND RESTART?"
+msgstr "手柄測試警告：系統將重設腳本與執行檔！\n更新、下載、主題、藍牙配對和 ROMs 資料夾 將不受影響。\n\n將腳本與執行檔重設為預設值並重新啟動？"
+
+msgid "RESET RETROARCH CONFIG TO DEFAULT"
+msgstr "將 RetroArch 設定重設為預設值"
+
+msgid "WARNING: RETROARCH CONFIG WILL RESET TO DEFAULT\n\nPER-CORE CONFIGURATIONS WILL NOT BE AFFECTED BUT NO BACKUP WILL BE CREATED!\n\nRESET RETROARCH CONFIG TO DEFAULT?"
+msgstr "手柄測試警告：RetroArch 設定將重設為預設值。\n\n個別核心的設定將不受影響，但不會建立備份！\n\n將 RetroArch 設定重設為預設值？"
+
+msgid "RESET SYSTEM TO DEFAULT CONFIG"
+msgstr "將系統重設為預設設定"
+
+msgid "WARNING: ALL CONFIGURATIONS WILL BE RESET AND NO BACKUP WILL BE CREATED!\n\nIF YOU WANT TO KEEP YOUR SETTINGS MAKE A BACKUP AND SAVE IT ON AN EXTERNAL DRIVE BEFORE RUNING THIS OPTION!\n\nRESET SYSTEM TO DEFAULT CONFIG AND RESTART?"
+msgstr "手柄測試警告：所有設定將被重設，且不會建立備份！\n\n如果您想保留設定，請在執行此選項前進行備份並將其儲存到外部磁碟機！\n\n將系統重設為預設設定並重新啟動？"
+
+msgid "FORCE UPDATE"
+msgstr "強制更新"
+
+msgid "WARNING: A FORCE UPDATE WILL DOWNLOAD WHATEVER VERSION IS AVAILABLE FOR UPDATE REGARDLESS OF VERSION BASED ON THE TYPE YOU HAVE SELECTED IN THE UPDATE & DOWNLOADS (beta or stable)\n\nSYSTEM WILL RESET SCRIPTS AND BINARIES !\nDOWNLOADS, THEMES, BLUETOOTH PAIRINGS AND ROMS FOLDER WILL NOT BE AFFECTED.\n\nCONTINUE WITH FORCE UPDATE?"
+msgstr "手柄測試警告：強制更新將會下載任何可用的更新版本，無論版本為何，基於您在「更新與下載」中選擇的類型（Beta 或穩定版）。\n\n系統將重設腳本與執行檔！\n下載、主題、藍牙配對和 ROMs 資料夾將不受影響。\n\n繼續強制更新？"
+
+msgid "REGION SOURCE"
+msgstr "地區來源"
+
+msgid "SCRAPE RATINGS"
+msgstr "搜括評分"
+
+msgid "SCRAPE VIDEOS"
+msgstr "搜括影片"
+
+msgid "SCRAPE FANART"
+msgstr "搜括粉絲創作"
+
+msgid "SCRAPE BOX BACKSIDE"
+msgstr "搜括盒裝背面"
+
+msgid "SCRAPE MAP"
+msgstr "搜括地圖"
+
+msgid "SCRAPE MANUAL"
+msgstr "搜括說明書"
+
+msgid "SCRAPE PADTOKEY SETTINGS"
+msgstr "搜括 PadToKey 設定"
+
+msgid "THIS OPTION IS FOR CONFIGURING EXTERNAL CONTROLLERS, NOT REMAPPING THE BUILT-IN CONTROLS.\n\nIF YOU WANT TO REMAP THE BUILT-IN INPUT, PLEASE VISIT:\nhttp://lcdyk0517.github.io/tools/dtb-tools.html\n\nDO YOU WANT TO CONTINUE?"
+msgstr "此選項用於配置外接控制器，而不是重新映射本機控制。\n\n如果您想重新映射本機輸入，請訪問：\nhttp://lcdyk0517.github.io/tools/dtb-tools.html\n\n是否繼續？"
+
+msgid "JOYPAD TEST"
+msgstr "手柄測試"
+
+msgid "ARE YOU SURE YOU WANT TO TEST JOYPAD?"
+msgstr "您確定要測試手柄嗎？"
+
+msgid "UI MODE IS NOW UNLOCKED"
+msgstr "介面模式現已解鎖"
+
+msgid "PLEASE ENTER THE CODE TO UNLOCK THE CURRENT UI MODE"
+msgstr "請輸入代碼以解鎖目前的介面模式"
+
+msgid "DEVELOPER"
+msgstr "開發者"
+
+msgid "USE OMX PLAYER (HW ACCELERATED)"
+msgstr "使用 OMX PLAYER 播放器（硬體加速）"
+
+msgid "LOGGING"
+msgstr "記錄"
+
+msgid "ENABLE PUBLIC WEB ACCESS"
+msgstr "啟用公開網頁存取"
+
+msgid "Allow public web access API using %s"
+msgstr "允許使用 %s 的公開網頁存取 API"
+
+msgid "CREATE A SUPPORT FILE ?"
+msgstr "要建立支援檔案嗎？"
+
+msgid "FILE GENERATED SUCCESSFULLY"
+msgstr "檔案已成功產生"
+
+msgid "FILE GENERATION FAILED"
+msgstr "檔案產生失敗"
+
+msgid "CLEAN GAMELISTS & REMOVE UNUSED MEDIAS"
+msgstr "清理遊戲列表並移除未使用的媒體"
+
+msgid "Cleaning "
+msgstr "清理中 "
+
+msgid "BUILD IMAGE CACHE"
+msgstr "建立圖片快取"
+
+msgid "Building image cache"
+msgstr "正在建立圖片快取"
+
+msgid "REDETECT GAMES LANG/REGION"
+msgstr "重新偵測遊戲語言/地區"
+
+msgid "FIND ALL GAMES WITH NETPLAY/ACHIEVEMENTS"
+msgstr "尋找所有具備 Netplay/成就的遊戲"
+
+msgid "IGNORE MULTIFILE DISK CONTENT (CUE/GDI/CCD/M3U)"
+msgstr "忽略多檔案磁碟內容 (CUE/GDI/CCD/M3U)"
+
+msgid "ENABLE FILTERS"
+msgstr "啟用篩選器"
+
+msgid "PARSE GAMESLISTS ONLY"
+msgstr "僅解析遊戲列表"
+
+msgid "UI"
+msgstr "介面"
+
+msgid "ON SCREEN KEYBOARD"
+msgstr "螢幕小鍵盤"
+
+msgid "HIDE WHEN RUNNING A GAME"
+msgstr "執行遊戲時隱藏"
+
+msgid "RETROARCH MENU DRIVER"
+msgstr "RetroArch 選單驅動程式"
+
+msgid "AUTOCONFIGURE EMULATORS CONTROLLERS"
+msgstr "自動設定模擬器控制器"
+
+msgid "SWITCH A/B BUTTONS IN EMULATIONSTATION"
+msgstr "在 EmulationStation前導界面中 交換 A/B 按鈕"
+
+msgid "Inverts north button (savestates) & long press south (game options)"
+msgstr "反轉上方按鈕（即時存檔）和長按下方按鈕（遊戲選項）"
+
+msgid "CONTROL EMULATIONSTATION ONLY WITH FIRST JOYSTICK"
+msgstr "僅使用第一個搖桿控制 EmulationStation"
+
+msgid "PRELOAD UI"
+msgstr "預先載入介面"
+
+msgid "ASYNC IMAGES LOADING"
+msgstr "非同步圖片載入"
+
+msgid "DEFAULT EMULATOR GOVERNOR"
+msgstr "預設模擬器調節模式"
+
+msgid "AUTO SUSPEND TIMEOUT (MINS)"
+msgstr "自動休眠逾時（分鐘）"
+
+msgid "OPTIMIZE VIDEO VRAM USE"
+msgstr "最佳化影片 VRAM 使用"
+
+msgid "UPDATE IS ALREADY RUNNING"
+msgstr "更新已在執行中"
+
+msgid "TIMEZONE"
+msgstr "時區"
+
+msgid "SELECT YOUR TIMEZONE"
+msgstr "選擇您的時區"
+
+msgid "POWER SAVER MODES"
+msgstr "省電模式"
+
+msgid "UI MODE"
+msgstr "介面模式"
+
+msgid "You are changing the UI to a restricted mode:\nThis will hide most menu-options to prevent changes to the system.\nTo unlock and return to the full UI, enter this code:"
+msgstr "手柄測試您正在將介面變更為受限模式：\n這將隱藏大部分選單選項以防止變更系統。\n若要解鎖並返回完整介面，請輸入此代碼："
+
+msgid "KODI SETTINGS"
+msgstr "KODI 設定"
+
+msgid "ENABLE KODI"
+msgstr "啟用 KODI"
+
+msgid "KODI AT START"
+msgstr "開機時啟動 KODI"
+
+msgid "MISSING BIOS"
+msgstr "缺少 BIOS"
+
+msgid "CHECK BIOSES BEFORE RUNNING A GAME"
+msgstr "執行遊戲前檢查 BIOS"
+
+msgid "INSTALL BATOCERA ON A NEW DISK"
+msgstr "在新磁碟上安裝 Batocera"
+
+msgid "You are about to set EmuELEC Language to:"
+msgstr "您即將將 EmuELEC 語言設定為："
+
+msgid "Emulationstation will restart"
+msgstr "EmulationStation 將重新啟動"
+
+msgid "USE RUN-AHEAD FRAMES"
+msgstr "使用預先執行幀數 (Run-Ahead)"
+
+msgid "RUN-AHEAD USE SECOND INSTANCE"
+msgstr "預先執行使用第二個實例"
+
+msgid "SHOW IN MAIN MENU"
+msgstr "在主選單中顯示"
+
+msgid "FIND ALL GAMES"
+msgstr "尋找所有遊戲"
+
+msgid "FIND NEW GAMES"
+msgstr "尋找新遊戲"
+
+msgid "UNABLE TO ACTIVATE RETROACHIEVEMENTS :"
+msgstr "無法啟用 RetroAchievements 成就："
+
+msgid "CHECK MISSING INDEXES AT STARTUP"
+msgstr "啟動時檢查缺少索引"
+
+msgid "DEFAULT SETTINGS"
+msgstr "預設設定"
+
+msgid "GAME RATIO"
+msgstr "遊戲畫面比例"
+
+msgid "SMOOTH GAMES"
+msgstr "平滑化遊戲畫面"
+
+msgid "ENABLE RA BEZELS"
+msgstr "啟用 RA 邊框"
+
+msgid "ENABLE MAX PERFORMANCE"
+msgstr "啟用最大效能"
+
+msgid "INTEGER SCALE (PIXEL PERFECT)"
+msgstr "整數縮放（像素完美）"
+
+msgid "SHOW SAVE SNAPSHOTS"
+msgstr "顯示即時存檔"
+
+msgid "SHOW SNAPSHOTS IF NOT EMPTY"
+msgstr "若有即時存檔則顯示"
+
+msgid "SHADERS SET"
+msgstr "著色器組"
+
+msgid "DECORATION"
+msgstr "裝飾 (邊框)"
+
+msgid "ENABLE AI SERVICE"
+msgstr "啟用 AI 服務"
+
+msgid "SERVICE URL"
+msgstr "服務網址"
+
+msgid "GAME HASHING IS RUNNING. DO YOU WANT TO STOP IT ?"
+msgstr "遊戲雜湊計算正在執行。您要停止嗎？"
+
+msgid "REALLY UPDATE GAMES LISTS ?"
+msgstr "確定要更新遊戲列表？"
+
+msgid "CONFIGURE A CONTROLLER"
+msgstr "設定控制器"
+
+msgid "YOU ARE GOING TO CONFIGURE A CONTROLLER. IF YOU HAVE ONLY ONE JOYSTICK, CONFIGURE THE DIRECTIONS KEYS AND SKIP JOYSTICK CONFIG BY HOLDING A BUTTON. IF YOU DO NOT HAVE A SPECIAL KEY FOR HOTKEY, CHOOSE THE SELECT BUTTON. SKIP ALL BUTTONS YOU DO NOT HAVE BY HOLDING A KEY. BUTTONS NAMES ARE BASED ON THE SNES CONTROLLER."
+msgstr "手柄測試您即將設定一個控制器。請先設定方向鍵，然後長按按鈕跳過按鍵設定。如果您沒有專用的熱鍵按鈕，請優先選擇 SELECT 按鈕。\"按住一個按鍵跳過所有您沒有的按鈕。按鈕的規格基於 SNES 控制器。"
+
+msgid "PAIR A BLUETOOTH CONTROLLER"
+msgstr "配對藍牙控制器"
+
+msgid "INPUT P%i"
+msgstr "輸入 P%i"
+
+msgid "default"
+msgstr "預設"
+
+msgid "YOU MUST APPLY THE THEME BEFORE EDIT CONFIGURATION"
+msgstr "您必須先套用主題才能編輯設定"
+
+msgid "VIEW CUSTOMISATION"
+msgstr "檢視自訂選項"
+
+msgid "BOXES"
+msgstr "盒裝"
+
+msgid "TILES"
+msgstr "磚塊"
+
+msgid "boxes"
+msgstr "盒裝"
+
+msgid "tiles"
+msgstr "磚塊"
+
+msgid "RESET GAMELIST CUSTOMIZATIONS"
+msgstr "重設遊戲列表自訂選項"
+
+msgid "SHOW LANGUAGE FLAG IN LISTS"
+msgstr "在列表中顯示語言旗幟"
+
+msgid "SHOW SAVESTATES FLAG IN LISTS"
+msgstr "在列表中顯示即時存檔旗幟"
+
+msgid "SHOW MANUAL ICON IN LISTS"
+msgstr "在列表中顯示說明書圖示"
+
+msgid "SHOW FILENAMES IN LISTS"
+msgstr "在列表中顯示檔案名稱"
+
+msgid "RESET CUSTOMISATIONS"
+msgstr "重設自訂選項"
+
+msgid "APPEARENCE"
+msgstr "外觀"
+
+msgid "TRANSITION STYLE"
+msgstr "轉場樣式"
+
+msgid "HOW MANY SECONDS FOR SONG TITLES"
+msgstr "歌曲標題顯示秒數"
+
+msgid "PLAY THEME MUSICS"
+msgstr "播放主題音樂"
+
+msgid "ENABLE VIDEO AUDIO"
+msgstr "啟用影片音訊"
+
+msgid "REMOTE SERVICES"
+msgstr "遠端服務"
+
+msgid "WIFI KEY"
+msgstr "Wi-Fi KEY (密碼)"
+
+msgid "WIFI CONFIGURATION ERROR"
+msgstr "Wi-Fi 設定錯誤"
+
+msgid "SKIP TO NEXT SONG"
+msgstr "跳至下一首歌曲"
+
+msgid "LISTENING NOW"
+msgstr "正在播放"
+
+msgid "VIEW USER'S MANUAL"
+msgstr "檢視使用者手冊"
+
+msgid "VIEW BATOCERA MANUAL"
+msgstr "檢視 Batocera 手冊"
+
+msgid "REALLY RESTART EMULATIONSTATION?"
+msgstr "確定要重新啟動 EmulationStation？"
+
+msgid "START RETROARCH"
+msgstr "啟動 RetroArch"
+
+msgid "REALLY START RETROARCH?"
+msgstr "確定要啟動 RetroArch？"
+
+msgid "REBOOT FROM NAND"
+msgstr "從 NAND 重新開機"
+
+msgid "REALLY REBOOT FROM NAND?"
+msgstr "確定要從 NAND 重新開機？"
+
+msgid "REALLY SHUTDOWN WITHOUT SAVING METADATAS?"
+msgstr "確定要關機且不儲存詮釋資料？"
+
+msgid "ENABLE VERTICAL"
+msgstr "啟用垂直模式"
+
+msgid "VERTICAL ASPECT RATIO"
+msgstr "垂直畫面比例"
+
+msgid "16:9"
+msgstr "16:9"
+
+msgid "3:2"
+msgstr "3:2"
+
+msgid "21:9"
+msgstr "21:9"
+
+msgid "BEZEL"
+msgstr "邊框"
+
+msgid "COLORIZATION"
+msgstr "著色"
+
+msgid "GBC"
+msgstr "GBC"
+
+msgid "SGB"
+msgstr "SGB"
+
+msgid "Best Guess"
+msgstr "最佳猜測"
+
+msgid "FULL BOOT"
+msgstr "完整開機"
+
+msgid "EMULATED WIIMOTES"
+msgstr "模擬 Wii 遙控器"
+
+msgid "CHANGE SCREEN LAYOUT"
+msgstr "變更螢幕佈局"
+
+msgid "LARGE SCREEN"
+msgstr "大螢幕"
+
+msgid "SIDE BY SIDE"
+msgstr "並排"
+
+msgid "INTERNAL RESOLUTION"
+msgstr "內部解析度"
+
+msgid "ARE YOU SURE YOU WANT TO FORMAT THIS DRIVE ?"
+msgstr "您確定要格式化此磁碟機嗎？"
+
+msgid "Select the game you want to join"
+msgstr "選擇您想加入的遊戲"
+
+msgid "NO GAME FOUND"
+msgstr "找不到遊戲"
+
+msgid "SELECT BEZELS TO INSTALL / REMOVE"
+msgstr "選擇要安裝/移除的邊框"
+
+msgid "JUMP TO LETTER"
+msgstr "跳至字母"
+
+msgid "SELECT CONTENT TO INSTALL / REMOVE"
+msgstr "選擇要安裝/移除的內容"
+
+msgid "There are no items in this view"
+msgstr "此檢視中沒有項目"
+
+msgid "UNINSTALL ADDED TO QUEUE"
+msgstr "已將解除安裝加入佇列"
+
+msgid "START NEW GAME"
+msgstr "開始新遊戲"
+
+msgid "START AUTO SAVE"
+msgstr "啟動自動儲存"
+
+msgid "UPDATING EMUELEC"
+msgstr "正在更新 EmuELEC"
+
+msgid "UPDATING BATOCERA"
+msgstr "正在更新 Batocera"
+
+msgid "REBOOT SYSTEM TO APPLY"
+msgstr "重新啟動系統以套用"
+
+msgid "YOU ARE CURRENTLY USING VERSION : %s\nDO YOU WANT TO UPDATE TO VERSION : %s ?"
+msgstr "手柄測試您目前使用的版本是：%s\n您要更新至版本：%s 嗎？"
+
+msgid "SCREENSAVER AFTER"
+msgstr "螢幕保護程式啟動於"
+
+msgid "SCREENSAVER BEHAVIOR"
+msgstr "螢幕保護程式行為"
+
+msgid "SWAP VIDEO AFTER (SECS)"
+msgstr "交換影片於（秒）"
+
+msgid "SHOW GAME INFO ON SCREENSAVER"
+msgstr "在螢幕保護程式顯示遊戲資訊"
+
+msgid "STRETCH VIDEO ON SCREENSAVER"
+msgstr "在螢幕保護程式延展影片"
+
+msgid "CUSTOM VIDEO DIR"
+msgstr "自訂影片目錄"
+
+msgid "CUSTOM VIDEO DIR RECURSIVE"
+msgstr "自訂影片目錄（遞迴）"
+
+msgid "CUSTOM VIDEO FILTER"
+msgstr "自訂影片篩選器"
+
+msgid "SWAP IMAGE AFTER (SECS)"
+msgstr "交換圖片於（秒）"
+
+msgid "CUSTOM IMAGE DIR"
+msgstr "自訂圖片目錄"
+
+msgid "CUSTOM IMAGE DIR RECURSIVE"
+msgstr "自訂圖片目錄（遞迴）"
+
+msgid "CUSTOM IMAGE FILTER"
+msgstr "自訂圖片篩選器"
+
+msgid "SAVING METADATAS. PLEASE WAIT..."
+msgstr "正在儲存詮釋資料。請稍候..."
+
+msgid "UPDATE GAMES LISTS TO APPLY CHANGES."
+msgstr "更新遊戲列表以套用變更。"
+
+msgid "retroachievements"
+msgstr "RetroAchievements 成就"
+
+msgid "Searching controllers..."
+msgstr "正在搜尋控制器..."
+
+msgid "BLUETOOTH SCANNING IS ALREADY RUNNING."
+msgstr "藍牙掃描已在執行中。"
+
+msgid "FORMATING DEVICE"
+msgstr "正在格式化裝置"
+
+msgid "Formating"
+msgstr "格式化中"
+
+msgid "A REBOOT OF THE SYSTEM IS REQUIRED TO COMPLETE THE OPERATION"
+msgstr "需要重新啟動系統以完成操作"
+
+msgid "DRIVE FORMAT IS ALREADY RUNNING."
+msgstr "磁碟格式化已在執行中。"
+
+msgid "WARNING : THIS GAME'S FORMAT IS NOT SUPPORTED BY THE CURRENT EMULATOR/CORE.\nDO YOU WANT TO LAUNCH IT ANYWAY ?"
+msgstr "手柄測試警告：目前的模擬器/核心不支援此遊戲的格式。\n仍要啟動嗎？"
+
+msgid "WARNING : THE SYSTEM HAS MISSING BIOS AND THE GAME MAY NOT WORK CORRECTLY.\nDO YOU WANT TO LAUNCH IT ANYWAY ?"
+msgstr "手柄測試警告：系統缺少 BIOS，遊戲可能無法正常運作。\n仍要啟動嗎？"
+
+msgid "enter game name"
+msgstr "輸入遊戲名稱"
+
+msgid "enter description"
+msgstr "輸入描述"
+
+msgid "enter path to fanart"
+msgstr "輸入粉絲創作路徑"
+
+msgid "enter game developer"
+msgstr "輸入遊戲開發商"
+
+msgid "enter game publisher"
+msgstr "輸入遊戲發行商"
+
+msgid "enter game family"
+msgstr "輸入遊戲系列"
+
+msgid "enter game arcade system"
+msgstr "輸入大型機台系統"
+
+msgid "enter number of players"
+msgstr "輸入玩家人數"
+
+msgid "region"
+msgstr "地區"
+
+msgid "%d m"
+msgstr "%d 分鐘"
+
+msgid "%d s"
+msgstr "%d 秒"
+
+msgid "SHIFTS FOR UPPER,LOWER, AND SPECIAL"
+msgstr "用於大寫、小寫和特殊符號的 Shift 鍵"
+
+msgid "UP"
+msgstr "上"
+
+msgid "DOWN"
+msgstr "下"
+
+msgid "LEFT ANALOG UP"
+msgstr "左類比搖桿 上"
+
+msgid "LEFT ANALOG DOWN"
+msgstr "左類比搖桿 下"
+
+msgid "LEFT ANALOG LEFT"
+msgstr "左類比搖桿 左"
+
+msgid "LEFT ANALOG RIGHT"
+msgstr "左類比搖桿 右"
+
+msgid "RIGHT ANALOG UP"
+msgstr "右類比搖桿 上"
+
+msgid "RIGHT ANALOG DOWN"
+msgstr "右類比搖桿 下"
+
+msgid "RIGHT ANALOG LEFT"
+msgstr "右類比搖桿 左"
+
+msgid "RIGHT ANALOG RIGHT"
+msgstr "右類比搖桿 右"
+
+msgid "YOU DIDN'T CHOOSE A HOTKEY ENABLE BUTTON. THIS IS REQUIRED FOR EXITING GAMES WITH A CONTROLLER. DO YOU WANT TO USE THE SELECT BUTTON DEFAULT ? PLEASE ANSWER YES TO USE SELECT OR NO TO NOT SET A HOTKEY ENABLE BUTTON."
+msgstr "手柄測試您未選擇熱鍵按鈕。這是使用控制器離開遊戲所必需的。您要使用預設的 SELECT 按鈕嗎？請回答「是」以使用 SELECT，或「否」不設定熱鍵按鈕。"
+
+msgid "up/down"
+msgstr "上/下"
+
+msgid "GL VENDOR"
+msgstr "GL 供應商"
+
+msgid "GL RENDERER"
+msgstr "GL 渲染器"
+
+msgid "GL VERSION"
+msgstr "GL 版本"
+
+msgid "GLSL VERSION"
+msgstr "GLSL 版本"
+
+msgid "UPDATING EMULATIONSTATION"
+msgstr "正在更新 EmulationStation"
+
+msgid "Allow public web access API using "
+msgstr "允許使用...的公開網頁存取 API "
+
+msgid "USE RETROARCH RGUI MENU"
+msgstr "使用 RetroArch RGUI 選單"
+
+msgid "RESET GAMELIST CUSTOMISATIONS"
+msgstr "重設遊戲列表自訂選項"
+
+msgid "SCRAPING IN PROGRESS"
+msgstr "正在搜括資料"
+
+msgid "subtitle text"
+msgstr "字幕文字"
+
+msgid "search"
+msgstr "搜尋"
+
+msgid "STOP"
+msgstr "停止"
+
+msgid "stop (progress saved)"
+msgstr "停止（進度已儲存）"
+
+msgid "GAME %i OF %i"
+msgstr "遊戲 %i / %i"
+
+msgid "WE CAN'T FIND ANY SYSTEMS!\nCHECK THAT YOUR PATHS ARE CORRECT IN THE SYSTEMS CONFIGURATION FILE, AND YOUR GAME DIRECTORY HAS AT LEAST ONE GAME WITH THE CORRECT EXTENSION."
+msgstr "手柄測試找不到任何系統！\n請檢查系統設定檔中的路徑是否正確，且您的遊戲目錄至少包含一個具有正確副檔名的遊戲。"
+
+msgid "AUTOMATIC SCRAPER"
+msgstr "自動資料搜括器"
+
+msgid "REALLY SCRAPE?"
+msgstr "確定要搜括資料？"
+
+msgid "MANUAL SCRAPER"
+msgstr "手動資料搜括器"
+
+msgid "Favorites"
+msgstr "我的最愛"
+
+msgid "AN ERROR HAS OCCURED"
+msgstr "發生錯誤"
+
+msgid "USER DECIDES ON CONFLICTS"
+msgstr "由使用者決定衝突"
+
+msgid "SCRAPING FINISHED. REFRESH UPDATE GAMES LISTS TO APPLY CHANGES."
+msgstr "搜括完成。重新整理更新遊戲列表以套用變更。"
+
+msgid "Editing the '%s' Collection. Add/remove games with Y."
+msgstr "正在編輯 '%s' 收藏。使用 Y 新增/移除遊戲。"
+
+msgid "Finished editing the '%s' Collection."
+msgstr "完成編輯 '%s' 收藏。"
+
+msgid "FINISH EDITING COLLECTION"
+msgstr "完成編輯收藏"
+
+msgid "COLLECTION MANAGEMENT"
+msgstr "收藏管理"
+
+msgid "ADD/REMOVE GAMES TO THIS GAME COLLECTION"
+msgstr "新增/移除遊戲至此遊戲收藏"
+
+msgid "REINDEX ALL GAMES"
+msgstr "重新索引所有遊戲"
+
+msgid "INDEX MISSING GAMES"
+msgstr "索引缺少的遊戲"
+
+msgid "HASHING GAMES"
+msgstr "計算遊戲雜湊值"
+
+msgid "START KODI WITH X"
+msgstr "使用 X 啟動 KODI"
+
+msgid "DO YOU WANT TO START KODI MEDIA CENTER ?"
+msgstr "您要啟動 KODI 媒體中心嗎？"
+
+msgid "KODI"
+msgstr "KODI"
+
+msgid "DELETE A CHAR"
+msgstr "刪除字元"
+
+msgid "ALLOW SPECTATOR MODE"
+msgstr "允許觀看者模式"
+
+msgid "THE \"RANDOM VIDEO\" SCREENSAVER SHOWS VIDEOS FROM YOUR GAMELIST.\nIF YOU DON'T HAVE VIDEOS, OR IF NONE OF THEM CAN BE PLAYED AFTER A FEW ATTEMPTS, IT WILL DEFAULT TO \"BLACK\".\nMORE OPTIONS IN THE \"UI SETTINGS\" -> \"RANDOM VIDEO SCREENSAVER SETTINGS\" MENU."
+msgstr "手柄測試「隨機影片」螢幕保護程式會顯示您遊戲列表中的影片。\n如果您沒有影片，或者在數次嘗試後都無法播放任何影片，它將預設為「黑色」。\n更多選項請至「介面設定」->「隨機影片螢幕保護程式設定」選單。"
+
+msgid "VIDEO SCREENSAVER"
+msgstr "影片螢幕保護程式"
+
+msgid "VIDEO SCREENSAVER SETTINGS"
+msgstr "影片螢幕保護程式設定"
+
+msgid "SLIDESHOW SCREENSAVER"
+msgstr "幻燈片秀螢幕保護程式"
+
+msgid "SLIDESHOW SETTINGS"
+msgstr "幻燈片秀設定"
+
+msgid "RANDOM VIDEO SETTINGS"
+msgstr "隨機影片設定"
+
+msgid "MISSING"
+msgstr "缺少"
+
+msgid "INVALID"
+msgstr "無效"
+
+msgid "STARTUP SETTINGS"
+msgstr "啟動設定"
+
+msgid "LAUNCH THE GAME AS NETPLAY HOST ?"
+msgstr "以 Netplay 主機身分啟動遊戲？"
+
+msgid "SELECT THEME"
+msgstr "選擇主題"
+
+msgid "INSTALL BEZELS"
+msgstr "安裝邊框"
+
+msgid "UNINSTALL BEZELS"
+msgstr "解除安裝邊框"
+
+msgid "INSTALL THE BEZEL PROJECT"
+msgstr "安裝 The Bezel Project 邊框"
+
+msgid "SELECT SYSTEM WHERE BEZELS WILL BE (RE)INSTALLED"
+msgstr "選擇要（重新）安裝邊框的系統"
+
+msgid "UNINSTALL THE BEZEL PROJECT"
+msgstr "解除安裝 The Bezel Project 邊框"
+
+msgid "SELECT SYSTEM WHERE BEZELS WILL BE REMOVED"
+msgstr "選擇要移除邊框的系統"
+
+msgid "BEZELS DELETED SUCCESSFULLY"
+msgstr "邊框已成功刪除"
+
+msgid "Marquee"
+msgstr "跑馬燈圖示"
+
+msgid "enter path to marquee"
+msgstr "輸入跑馬燈圖示路徑"
+
+msgid "Thumbnail"
+msgstr "縮圖"
+
+msgid "enter path to thumbnail"
+msgstr "輸入縮圖路徑"
+
+msgid "favorite"
+msgstr "我的最愛"
+
+msgid "STOP EDITING"
+msgstr "停止編輯"
+
+msgid "CREATE NEW CUSTOM COLLECTION"
+msgstr "建立新的自訂收藏"
+
+msgid "GRID SIZE"
+msgstr "網格大小"
+
+msgid "AUTO UPDATES"
+msgstr "自動更新"
+
+msgid "FORGET BLUETOOTH CONTROLLERS"
+msgstr "忘記藍牙控制器"
+
+msgid "VALIDATION"
+msgstr "驗證"
+
+msgid "YES, I'M SURE"
+msgstr "是的，我確定"
+
+msgid "SELECT SYSTEMS TO DISPLAY"
+msgstr "選擇要顯示的系統"
+
+msgid "APPLY"
+msgstr "套用"
+
+msgid "REVERT"
+msgstr "還原"
+
+msgid "VALIDATE"
+msgstr "驗證"
+
+msgid "Path to video"
+msgstr "影片路徑"
+
+msgid "Path to marquee"
+msgstr "跑馬燈圖示路徑"
+
+msgid "set hidden"
+msgstr "設為隱藏"
+
+msgid "set kidgame"
+msgstr "設為兒童遊戲"
+
+msgid "name"
+msgstr "名稱"
+
+msgid "description"
+msgstr "描述"
+
+msgid "image"
+msgstr "圖片"
+
+msgid "thumbnail"
+msgstr "縮圖"
+
+msgid "marquee"
+msgstr "跑馬燈圖示"
+
+msgid "MITM"
+msgstr "MITM"
+
+msgid "SEARCHING"
+msgstr "搜尋中"
+
+msgid "SCRAPE FAILED : THE APPLICATION HAS BEEN BLACKLISTED"
+msgstr "搜括失敗：此應用程式已被列入黑名單"
+
+msgid "SCRAPE FAILED : SCRAP LIMIT REACHED TODAY"
+msgstr "搜括失敗：今日搜括額度已達上限"
+
+msgid "MIX"
+msgstr "混合圖"
+
+msgid "CONTROLLER PAIRED"
+msgstr "控制器已配對"
+
+msgid "UNABLE TO PAIR CONTROLLER"
+msgstr "無法配對控制器"
+
+msgid "MD5"
+msgstr "MD5"
+
+msgid "OUTPUT DEVICE"
+msgstr "輸出裝置"
+
+msgid "<No Entries Found>"
+msgstr "<找不到項目>"
+
+msgid "PREFERED IMAGE SOURCE"
+msgstr "偏好的圖片來源"
+
+msgid "PREFERED THUMBNAIL SOURCE"
+msgstr "偏好的縮圖來源"
+
+msgid "SCRAPE MARQUEE"
+msgstr "搜括跑馬燈圖示"
+
+msgid "UPDATES"
+msgstr "更新"
+
+msgid "THEME COLORSET"
+msgstr "主題色彩組"
+
+msgid "THEME FONT SIZE"
+msgstr "主題字型大小"
+
+msgid "LARGE"
+msgstr "大"
+
+msgid "SMALL"
+msgstr "小"
+
+msgid "THEME EMULATIONSTATION SCREEN"
+msgstr "主題 EmulationStation 畫面"
+
+msgid "THEME FULLSCREENFIX"
+msgstr "主題全螢幕修正"
+
+msgid "GAMELIST FONT SIZE"
+msgstr "遊戲列表字型大小"
+
+msgid "THEME FONTSIZE"
+msgstr "主題字型大小"
+
+msgid "THEME CONTROLLER"
+msgstr "主題控制器圖示"
+
+msgid "THEME SHORTDESCRIPTION"
+msgstr "主題簡短描述"
+
+msgid "colorset"
+msgstr "色彩組"
+
+msgid "THEME ICONSET"
+msgstr "主題圖示組"
+
+msgid "THEME MENU"
+msgstr "主題選單樣式"
+
+msgid "THEME SYSTEMVIEW"
+msgstr "主題系統檢視樣式"
+
+msgid "SYSTEM ICON STYLE"
+msgstr "系統圖示樣式"
+
+msgid "THEME GAMELISTVIEW"
+msgstr "主題遊戲列表檢視樣式"
+
+msgid "THEME REGION"
+msgstr "主題地區"
+
+msgid "theme region"
+msgstr "主題地區"
+
+msgid "USE COMPATIBLE LOW RESOLUTION FOR CAPTIONS"
+msgstr "為字幕使用相容的低解析度"
+
+msgid "BACKGROUND AUDIO"
+msgstr "背景音訊"
+
+msgid "Editing the collection. Add/remove games with Y."
+msgstr "正在編輯收藏。使用 Y 新增/移除遊戲。"
+
+msgid "Finished editing the collection."
+msgstr "完成編輯收藏。"
+
+msgid "UPDATE DOWNLOADED, THE SYSTEM WILL NOW REBOOT"
+msgstr "更新已下載，系統現在將重新啟動"
+
+msgid "FILTER GAMELIST"
+msgstr "篩選遊戲列表"
+
+msgid "Only missing image"
+msgstr "僅限缺少圖片"
+
+msgid "Now playing: "
+msgstr "正在播放："
+
+msgid "SELECT SYSTEM WHERE BEZELS WILL BE INSTALLED"
+msgstr "選擇要安裝邊框的系統"
+
+msgid "THIS THEME HAS NO OPTION"
+msgstr "此主題沒有選項"
+
+msgid "DISPLAY / HIDE SYSTEMS"
+msgstr "顯示/隱藏系統"
+
+msgid "sortname"
+msgstr "排序名稱"
+
+msgid "VISIBLE SYSTEMS"
+msgstr "可見系統"
+
+msgid "HIDE SYSTEM VIEW"
+msgstr "隱藏系統檢視"
+
+msgid "BOOT ON GAMELIST"
+msgstr "開機時顯示遊戲列表"
+
+msgid "BAT:"
+msgstr "電量:"
+
+msgid "AUDIO CARD"
+msgstr "音效卡"
+
+msgid "AUDIO DEVICE"
+msgstr "音訊裝置"
+
+msgid "ADVANCED SETTINGS"
+msgstr "進階設定"
+
+msgid "SORT CUSTOM COLLECTIONS AND SYSTEMS"
+msgstr "排序自訂收藏與系統"
+
+msgid "APPLY FILTER"
+msgstr "套用篩選器"
+
+msgid "JUMP TO..."
+msgstr "跳至..."
+
+msgid "BAT"
+msgstr "電量"
+
+msgid "SND"
+msgstr "音量"
+
+msgid "BRT"
+msgstr "亮度"
+
+msgid "ALL GAMES"
+msgstr "所有遊戲"
+
+msgid "LAST PLAYED"
+msgstr "上次遊玩"
+
+msgid "2 PLAYERS"
+msgstr "2 位玩家"
+
+msgid "4 PLAYERS"
+msgstr "4 位玩家"
+
+msgid "NEVER PLAYED"
+msgstr "從未遊玩"
+
+msgid "ARCADE"
+msgstr "大型機台"
+
+msgid "EMULATOR"
+msgstr "模擬器"
+
+msgid "CORE"
+msgstr "核心"
+
+msgid "COLORSET"
+msgstr "色彩組"
+
+msgid "THEME SYSTEMBACKGROUND"
+msgstr "主題系統背景"
+
+msgid "THEME HELPSYSTEM"
+msgstr "主題說明系統圖示"
+
+msgid "HELP ICONS"
+msgstr "說明圖示"
+
+msgid "THEME SHADER"
+msgstr "主題著色器"
+
+msgid "THEME VIDEOTITLES"
+msgstr "主題影片標題"
+
+msgid "THEME MARQUEETILES"
+msgstr "主題跑馬燈磚塊"
+
+msgid "THEME OPTIMIZESMALLSCREENS"
+msgstr "主題小螢幕最佳化"
+
+msgid "THEME VIDEOBOXES"
+msgstr "主題影片盒裝"
+
+msgid "THEME ZOOMBOXES"
+msgstr "主題縮放盒裝"
+
+msgid "THEME SCROLLDIRECTION"
+msgstr "主題捲動方向"
+
+msgid "THEME HIDESELECTION"
+msgstr "主題隱藏選擇"
+
+msgid "no"
+msgstr "否"
+
+msgid "yes"
+msgstr "是"
+
+msgid "warning"
+msgstr "警告"
+
+msgid "error"
+msgstr "錯誤"
+
+msgid "debug"
+msgstr "除錯"
+
+msgid "THEME PREVIEWBAR"
+msgstr "主題預覽列"
+
+msgid "THEME BLINKBORDERS"
+msgstr "主題閃爍邊框"
+
+msgid "THEME VIDEOTILES"
+msgstr "主題影片磚塊"
+
+msgid "SWITCH POWER BUTTON TAP TO OFF"
+msgstr "切換電源按鈕輕觸為關機"
+
+msgid "THEME COLOR"
+msgstr "主題顏色"
+
+msgid "DETAILED GAMELIST VIEW STYLE"
+msgstr "詳細遊戲列表檢視樣式"
+
+msgid "NO METADATA"
+msgstr "無詮釋資料"
+
+msgid "THEME GRID SELECTION"
+msgstr "主題網格選擇樣式"
+
+msgid "CENTRED WO/LOOP"
+msgstr "置中（無循環）"
+
+msgid "THEME TOP AND BOTTOM BAR"
+msgstr "主題頂部與底部列"
+
+msgid "THEME FORCE UPPERCASE"
+msgstr "主題強制大寫"
+
+msgid "ARKOS4CLONE SETTINGS"
+msgstr "ArkOS4Clone 設定"
+
+msgid "LAUNCH KODI"
+msgstr "啟動 KODI"
+
+msgid "WIFI SETTINGS"
+msgstr "Wi-Fi 設定"
+
+msgid "CURRENT NETWORK"
+msgstr "目前網路"
+
+msgid "SCAN WIFI NETWORKS"
+msgstr "掃描 Wi-Fi 網路"
+
+msgid "ACTIVATE EXISTING CONNECTION"
+msgstr "啟動已儲存連線"
+
+msgid "DELETE EXISTING CONNECTIONS"
+msgstr "刪除已儲存連線"
+
+msgid "NETWORK INFO"
+msgstr "網路資訊"
+
+msgid "SHOW STATUS ICONS"
+msgstr "顯示狀態圖標"
+
+msgid "SCANNING WIFI NETWORKS"
+msgstr "正在掃描 Wi-Fi 網路"
+
+msgid "SELECT WIFI NETWORK"
+msgstr "選擇 Wi-Fi 網路"
+
+msgid "NO SAVED CONNECTIONS"
+msgstr "沒有已儲存的連線"
+
+msgid "SELECT CONNECTION"
+msgstr "選擇連線"
+
+msgid "CONNECTING..."
+msgstr "正在連線..."
+
+msgid "CONNECTED TO"
+msgstr "已連線到"
+
+msgid "DELETE CONNECTION"
+msgstr "刪除連線"
+
+msgid "DELETED"
+msgstr "已刪除"
+
+msgid "SSID"
+msgstr "SSID"
+
+msgid "IP"
+msgstr "IP 位址"
+
+msgid "GATEWAY"
+msgstr "閘道"
+
+msgid "DNS"
+msgstr "DNS"
+
+msgid "PASSWORD FOR"
+msgstr "密碼用於"
+
+msgid "CONNECTING TO"
+msgstr "正在連線到"
+
+msgid "INVALID PASSWORD"
+msgstr "密碼錯誤"
+
+msgid "NETWORK NOT FOUND"
+msgstr "找不到網路"
+
+msgid "UNSUPPORTED DEVICE"
+msgstr "不支援的裝置"
+
+msgid "Joystick LED is not supported on this device."
+msgstr "此裝置不支援搖桿燈功能。"
+
+msgid "LEFT JOYSTICK LED"
+msgstr "左搖桿燈"
+
+msgid "RIGHT JOYSTICK LED"
+msgstr "右搖桿燈"
+
+msgid "TURN OFF LED"
+msgstr "關閉 LED"
+
+msgid "SOLID RED"
+msgstr "紅色常亮"
+
+msgid "SOLID GREEN"
+msgstr "綠色常亮"
+
+msgid "SOLID BLUE"
+msgstr "藍色常亮"
+
+msgid "SOLID ORANGE"
+msgstr "橙色常亮"
+
+msgid "SOLID PURPLE"
+msgstr "紫色常亮"
+
+msgid "SOLID CYAN"
+msgstr "青色常亮"
+
+msgid "SOLID WHITE"
+msgstr "白色常亮"
+
+msgid "SOLID YELLOW"
+msgstr "黃色常亮"
+
+msgid "SOLID MAGENTA"
+msgstr "洋紅常亮"
+
+msgid "BREATHING RED"
+msgstr "紅色呼吸"
+
+msgid "BREATHING GREEN"
+msgstr "綠色呼吸"
+
+msgid "BREATHING BLUE"
+msgstr "藍色呼吸"
+
+msgid "BREATHING ORANGE"
+msgstr "橙色呼吸"
+
+msgid "BREATHING PURPLE"
+msgstr "紫色呼吸"
+
+msgid "BREATHING CYAN"
+msgstr "青色呼吸"
+
+msgid "BREATHING WHITE"
+msgstr "白色呼吸"
+
+msgid "BREATHING"
+msgstr "呼吸"
+
+msgid "BREATHING RGB"
+msgstr "RGB 呼吸"
+
+msgid "BREATHING YELLOW"
+msgstr "黃色呼吸"
+
+msgid "BREATHING MAGENTA"
+msgstr "洋紅呼吸"
+
+msgid "FLOW EFFECT"
+msgstr "流動效果"
+
+msgid "SCROLLING EFFECT"
+msgstr "滾動效果"
+
+msgid "HIGH"
+msgstr "高"
+
+msgid "LOW"
+msgstr "低"
+
+msgid "USB SWITCH"
+msgstr "USB 切換"
+
+msgid "INTERNAL USB"
+msgstr "內置 USB"
+
+msgid "INTERNAL USB FOR BUILT-IN STORAGE"
+msgstr "內置 USB 用於內置存儲"
+
+msgid "EXTERNAL USB FOR OTG DEVICES"
+msgstr "外置 USB 用於 OTG 設備"
+
+msgid "USB MODE"
+msgstr "USB 模式"
+
+msgid "INTERNAL USB (BUILT-IN STORAGE)"
+msgstr "內置 USB (內置存儲)"
+
+msgid "EXTERNAL USB (OTG DEVICE)"
+msgstr "外置 USB (OTG 設備)"
+
+msgid "DATE & TIME"
+msgstr "日期與時間"
+
+msgid "DATE"
+msgstr "日期"
+
+msgid "TIME"
+msgstr "時間"
+
+msgid "SYNC WITH NETWORK"
+msgstr "網絡同步"
+
+msgid "TIME SET SUCCESSFULLY"
+msgstr "時間設置成功"
+
+msgid "TIME SYNCED SUCCESSFULLY"
+msgstr "時間同步成功"
+
+msgid "NO NETWORK CONNECTION"
+msgstr "無網絡連接"
+
+msgid "RED LED"
+msgstr "紅燈"
+
+msgid "BLUE LED"
+msgstr "藍燈"
+
+msgid "BELOW"
+msgstr "低於"
+
+msgid "ABOVE"
+msgstr "高於"
+
+msgid "ARKOS4CLONE TOOLS"
+msgstr "ArkOS4Clone 工具"
+
+msgid "CPU SETTINGS"
+msgstr "CPU 設定"
+
+msgid "CPU GOVERNOR"
+msgstr "CPU 調度模式"
+
+msgid "GPU SETTINGS"
+msgstr "GPU 設定"
+
+msgid "DMC SETTINGS"
+msgstr "DMC 設定"
+
+msgid "ZRAM SETTINGS"
+msgstr "ZRAM 設定"
+
+msgid "ZRAM ENABLE"
+msgstr "啟用 ZRAM"
+
+msgid "ZRAM COMP ALGO"
+msgstr "ZRAM 壓縮演算法"
+
+msgid "MAX FREQ"
+msgstr "最大頻率"
+
+msgid "DAY"
+msgstr "日"
+
+msgid "HOUR"
+msgstr "時"
+
+msgid "MINUTE"
+msgstr "分"
+
+msgid "MONTH"
+msgstr "月"
+
+msgid "INTERFACE"
+msgstr "介面"
+
+msgid "EXTERNAL USB"
+msgstr "外部 USB"
+
+msgid "REMOTE SERVICES AUTO-START"
+msgstr "遠端服務開機自啟"
+
+msgid "R36Ultra V1"
+msgstr "R36Ultra V1"
+
+msgid "R36Ultra V2"
+msgstr "R36Ultra V2"
+
+msgid "OTA UPGRADE DETECTED.\nWOULD YOU LIKE TO RESTORE YOUR PREVIOUS CONFIGURATION?"
+msgstr "檢測到 OTA 升級。\n是否恢復升級前的配置？"
+
+msgid "BEST"
+msgstr "最佳"
+
+msgid "GOOD"
+msgstr "良好"
+
+msgid "POOR"
+msgstr "較差"
+
+msgid "AVERAGE"
+msgstr "一般"
+
+msgid "PROXY SETTINGS"
+msgstr "代理設定"
+
+msgid "ENABLE PROXY"
+msgstr "啟用代理"
+
+msgid "PROXY TYPE"
+msgstr "代理類型"
+
+msgid "PROXY HOST"
+msgstr "代理主機"
+
+msgid "PROXY PORT"
+msgstr "代理端口"
+
+msgid "NO PROXY"
+msgstr "不使用代理"
+
+msgid "TIME: 5 SECONDS"
+msgstr "時間：5秒"
+
+msgid "BUTTON SETTINGS"
+msgstr "按鍵相關設定"
+
+msgid "ARE YOU SURE YOU WANT TO CONFIGURE INPUT?"
+msgstr "您確定要設定按鍵輸入嗎？"
+
+msgid "VOLUME KEY ADC CALIBRATION"
+msgstr "音量鍵ADC校正"
+
+msgid "BUTTON LAYOUT ADJUSTMENT"
+msgstr "按鍵佈局調整"
+
+msgid "STEP 1: KEEP THE DEVICE STILL"
+msgstr "步驟1：保持裝置靜止"
+
+msgid "STEP 2: HOLD VOLUME DOWN"
+msgstr "步驟2：按住音量減少鍵"
+
+msgid "STEP 3: HOLD VOLUME UP"
+msgstr "步驟3：按住音量增加鍵"
+
+msgid "NO VOLTAGE CHANGE DETECTED"
+msgstr "未偵測到電壓變化"
+
+msgid "PRESS BACK TO CANCEL"
+msgstr "按返回鍵取消"
+
+msgid "PRESS ANY BUTTON TO SET AS EMULATION SWITCH\n\nPRESS BACK TO CANCEL"
+msgstr "按下任意按鍵設為模擬切換鍵\n\n按返回鍵取消"
+
+msgid "EMULATION BUTTON SET TO"
+msgstr "模擬切換鍵已設為"
+
+msgid "ANALOG STICK EMULATION"
+msgstr "模擬右搖桿"
+
+msgid "CHANGE EMULATION BUTTON"
+msgstr "更改模擬按鍵"
+
+msgid "CHANGE THE BUTTON FOR ANALOG STICK EMULATION?"
+msgstr "更改模擬右搖桿的切換按鍵？"
+
+msgid "PRESS THE BUTTON TO MAP"
+msgstr "請按下要映射的按鍵"
+
+msgid "BUTTON"
+msgstr "按鍵"
+
+msgid "JOYSTICK DEAD ZONE"
+msgstr "搖桿死區"
+
+msgid "DEAD ZONE SET TO"
+msgstr "死區已設為"
+
+msgid "INVALID VALUE"
+msgstr "無效數值"
+
+msgid "GAMMA SETTINGS"
+msgstr "伽瑪設定"
+
+msgid "GAMMA CURRENT"
+msgstr "當前伽瑪"
+
+msgid "GAMMA SET ALL"
+msgstr "設定統一值"
+
+msgid "GAMMA SET R"
+msgstr "設定紅色通道"
+
+msgid "GAMMA SET G"
+msgstr "設定綠色通道"
+
+msgid "GAMMA SET B"
+msgstr "設定藍色通道"
+
+msgid "GAMMA RESET"
+msgstr "重設伽瑪"
+
+msgid "ENTER GAMMA VALUE (0.30-2.00)"
+msgstr "輸入伽瑪值 (0.30-2.00)"
+
+msgid "ENTER RED GAMMA (0.30-2.00)"
+msgstr "輸入紅色伽瑪 (0.30-2.00)"
+
+msgid "ENTER GREEN GAMMA (0.30-2.00)"
+msgstr "輸入綠色伽瑪 (0.30-2.00)"
+
+msgid "ENTER BLUE GAMMA (0.30-2.00)"
+msgstr "輸入藍色伽瑪 (0.30-2.00)"
+
+msgid "GAMMA SET TO"
+msgstr "伽瑪已設定為"
+
+msgid "GAMMA RESET TO"
+msgstr "伽瑪已重設為"
+
+msgid "SCREEN SETTINGS"
+msgstr "螢幕設定"
+
+msgid "REFRESH RATE"
+msgstr "更新率"
+
+msgid "NO REFRESH RATES FOUND"
+msgstr "未找到更新率"
+
+msgid "REFRESH RATE CHANGED"
+msgstr "更新率已切換"
+
+msgid "APPLY ON STARTUP"
+msgstr "開機自動套用"
+
+msgid "ARE YOU SURE YOU WANT TO UPDATE THE SYSTEM?"
+msgstr "確定要更新系統嗎？"
+
+msgid "UPDATE COMPLETE"
+msgstr "更新完成"
+
+msgid "UPDATE FAILED"
+msgstr "更新失敗"
+
+msgid "KERNEL"
+msgstr "核心"
+
+msgid "PIXEL LED"
+msgstr "PIXEL 燈"
+
+msgid "BATTERY BAR"
+msgstr "電量條"
+
+msgid "PIXEL LED MODE"
+msgstr "PIXEL 燈模式"
+
+msgid "RUNNING"
+msgstr "正在執行"
+
+msgid "STARTS AT NEXT BOOT"
+msgstr "下次開機生效"
+
+msgid "SWITCH TO KERNEL"
+msgstr "切換到核心"
+
+msgid "THE SYSTEM RESTARTS AFTERWARDS."
+msgstr "系統随后会重启。"
+
+msgid "SWITCHING KERNEL..."
+msgstr "正在切換核心..."
+
+msgid "COULD NOT SWITCH THE KERNEL"
+msgstr "無法切換核心"
+
+msgid "KERNEL SWITCHED"
+msgstr "核心已切換"
+
+msgid "THIS KERNEL IS ALREADY SELECTED"
+msgstr "已選擇此核心"
+
+msgid "USE KERNEL 4.4"
+msgstr "使用核心 4.4"
+
+msgid "USE KERNEL 5.10 (EXPERIMENTAL)"
+msgstr "使用核心 5.10（實驗性）"
+
+msgid "COMP ALGO"
+msgstr "壓縮演算法"
+
+msgid "HTTP"
+msgstr "HTTP"
+
+msgid "SOCKS5"
+msgstr "SOCKS5"
+
+msgid "VIEW INFO"
+msgstr "查看資訊"
+
+msgid "SD CARD 1"
+msgstr "SD 卡 1"
+
+msgid "SPEED"
+msgstr "速度"
+
+msgid "CPU GRADE"
+msgstr "CPU 等級"
+
+msgid "CPU TEMP"
+msgstr "CPU 溫度"
+
+msgid "SHOW WIFI ICON"
+msgstr "顯示 WiFi 圖示"
+
+msgid "SHOW BLUETOOTH ICON"
+msgstr "顯示藍牙圖示"
+
+msgid "VERBAL BATTERY WARNING THRESHOLD (%)"
+msgstr "語音電量警告閾值 (%)"
+
+msgid "CLOCK SCREENSAVER"
+msgstr "時鐘螢幕保護"
+
+msgid "EXIT CLOCK"
+msgstr "退出時鐘"

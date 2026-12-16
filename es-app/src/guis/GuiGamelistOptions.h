@@ -7,6 +7,8 @@
 #include "FileData.h"
 #include "GuiComponent.h"
 
+class GuiSettings;
+
 class IGameListView;
 class SystemData;
 
@@ -30,6 +32,9 @@ private:
 	void addTextFilterToMenu();
 	void openGamelistFilter();
 	void openMetaDataEd();	
+	void openEmulatorSettings();
+	void addFreqOption(GuiSettings* s, char which, const std::string& label, const std::vector<std::string>& freqs, int divisor);
+	void openPerformanceSettings();
 	void jumpToLetter();
 	void editCollectionFilters();
 	void createNewCollectionFilter();

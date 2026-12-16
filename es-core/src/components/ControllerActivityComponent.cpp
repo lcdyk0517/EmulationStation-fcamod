@@ -11,6 +11,24 @@
 #include "watchers/BatteryLevelWatcher.h"
 #include "watchers/NetworkStateWatcher.h"
 
+#include <unistd.h>
+#include <cstdio>
+
+static std::string readShellOutput(const std::string& cmd)
+{
+	FILE* pipe = popen(cmd.c_str(), "r");
+	if (pipe == nullptr)
+		return "";
+	std::string result;
+	char buffer[256];
+	while (fgets(buffer, sizeof(buffer), pipe) != NULL)
+		result += buffer;
+	pclose(pipe);
+	while (!result.empty() && (result.back() == '\n' || result.back() == '\r'))
+		result.pop_back();
+	return result;
+}
+
 // #define DEVTEST
 
 #define PLAYER_PAD_TIME_MS		 150
@@ -72,6 +90,21 @@ void ControllerActivityComponent::init()
 	
 	mNetworkConnected = false;
 	mPlanemodeEnabled = false;
+	mNetworkState = 0;
+	mBluetoothState = 0;
+	mNetworkCheckTime = 5000;
+	mBluetoothCheckTime = 5000;
+	mBatteryCheckTime = 10000;
+	mWifiFlagThrottle = 0;
+	mBtFlagThrottle = 0;
+
+	mNetworkActiveImage = nullptr;
+	mNetworkOffImage = nullptr;
+	mNetworkShareImage = nullptr;
+	mNetworkServiceImage = nullptr;
+	mBluetoothImage = nullptr;
+	mBluetoothActiveImage = nullptr;
+	mBluetoothOffImage = nullptr;
 
 	NetworkStateWatcher* networkWatcher = WatchersManager::GetComponent<NetworkStateWatcher>();
 	if (networkWatcher != nullptr)
@@ -87,6 +120,8 @@ void ControllerActivityComponent::init()
 	if (batteryWatcher != nullptr)
 		mWatchedBatteryInfo = batteryWatcher->getBatteryInfo();
 
+	updateNetworkInfo();
+	updateBluetoothInfo();
 	updateBatteryInfo();
 }
 
@@ -163,7 +198,46 @@ void ControllerActivityComponent::update(int deltaTime)
 
 	if (mBatteryInfoChanged)
 		updateBatteryInfo();
-	
+
+	mWifiFlagThrottle += deltaTime;
+	mBtFlagThrottle += deltaTime;
+
+	if (access("/tmp/es-wifi-changed", F_OK) == 0 && mWifiFlagThrottle >= 2000)
+	{
+		remove("/tmp/es-wifi-changed");
+		mWifiFlagThrottle = 0;
+		updateNetworkInfo();
+		mNetworkCheckTime = 0;
+	}
+
+	if (access("/tmp/es-bt-changed", F_OK) == 0 && mBtFlagThrottle >= 2000)
+	{
+		remove("/tmp/es-bt-changed");
+		mBtFlagThrottle = 0;
+		updateBluetoothInfo();
+		mBluetoothCheckTime = 0;
+	}
+
+	if (mView & BLUETOOTH)
+	{
+		mBluetoothCheckTime += deltaTime;
+		if (mBluetoothCheckTime >= 5000)
+		{
+			mBluetoothCheckTime = 0;
+			updateBluetoothInfo();
+		}
+	}
+
+	if (mView & NETWORK)
+	{
+		mNetworkCheckTime += deltaTime;
+		if (mNetworkCheckTime >= 5000)
+		{
+			updateNetworkInfo();
+			mNetworkCheckTime = 0;
+		}
+	}
+
 	if (mView & CONTROLLERS)
 	{
 		for (int i = 0; i < MAX_PLAYERS; i++)
@@ -262,13 +336,13 @@ void ControllerActivityComponent::render(const Transform4x4f& parentTrans)
 				itemsWidth += szW + mSpacing;
 	}
 
-	if (Settings::ShowNetworkIndicator())
-	{
-		if ((mView & PLANEMODE) && mPlanemodeEnabled && mPlanemodeImage != nullptr)
-			itemsWidth += szW + mSpacing; // getTextureSize(mPlanemodeImage).x()
-		else if ((mView & NETWORK) && mNetworkConnected && mNetworkImage != nullptr)
-			itemsWidth += szW + mSpacing; // getTextureSize(mNetworkImage).x()
-	}
+	if ((mView & PLANEMODE) && mPlanemodeEnabled && mPlanemodeImage != nullptr)
+		itemsWidth += szW + mSpacing;
+	else if ((mView & NETWORK) && (mNetworkImage != nullptr || mNetworkActiveImage != nullptr || mNetworkOffImage != nullptr || mNetworkShareImage != nullptr || mNetworkServiceImage != nullptr))
+		itemsWidth += szW + mSpacing;
+
+	if ((mView & BLUETOOTH) && (mBluetoothImage != nullptr || mBluetoothActiveImage != nullptr || mBluetoothOffImage != nullptr))
+		itemsWidth += szW + mSpacing;
 
 	auto batteryText = std::to_string(mBatteryInfo.level) + "%";
 	
@@ -357,13 +431,25 @@ void ControllerActivityComponent::render(const Transform4x4f& parentTrans)
 		}
 	}
 	
-	if (Settings::ShowNetworkIndicator())
-	{
-		if ((mView & PLANEMODE) && mPlanemodeEnabled && mPlanemodeImage != nullptr)
-			x += renderTexture(x, szW, mPlanemodeImage, mColorShift);
-		else if ((mView & NETWORK) && mNetworkConnected && mNetworkImage != nullptr)
-			x += renderTexture(x, szW, mNetworkImage, mColorShift);
-	}
+	if ((mView & PLANEMODE) && mPlanemodeEnabled && mPlanemodeImage != nullptr)
+		x += renderTexture(x, szW, mPlanemodeImage, mColorShift);
+	else if ((mView & NETWORK) && mNetworkState == 3 && mNetworkShareImage != nullptr)
+		x += renderTexture(x, szW, mNetworkShareImage, mColorShift);
+	else if ((mView & NETWORK) && mNetworkState == 4 && mNetworkServiceImage != nullptr)
+		x += renderTexture(x, szW, mNetworkServiceImage, mColorShift);
+	else if ((mView & NETWORK) && mNetworkState == 2 && mNetworkImage != nullptr)
+		x += renderTexture(x, szW, mNetworkImage, mColorShift);
+	else if ((mView & NETWORK) && mNetworkState == 1 && mNetworkActiveImage != nullptr)
+		x += renderTexture(x, szW, mNetworkActiveImage, mColorShift);
+	else if ((mView & NETWORK) && mNetworkState == 0 && mNetworkOffImage != nullptr)
+		x += renderTexture(x, szW, mNetworkOffImage, mColorShift);
+
+	if ((mView & BLUETOOTH) && mBluetoothState == 2 && mBluetoothImage != nullptr)
+		x += renderTexture(x, szW, mBluetoothImage, mColorShift);
+	else if ((mView & BLUETOOTH) && mBluetoothState == 1 && mBluetoothActiveImage != nullptr)
+		x += renderTexture(x, szW, mBluetoothActiveImage, mColorShift);
+	else if ((mView & BLUETOOTH) && mBluetoothState == 0 && mBluetoothOffImage != nullptr)
+		x += renderTexture(x, szW, mBluetoothOffImage, mColorShift);
 
 	if ((mView & BATTERY) && mBatteryInfo.hasBattery && mBatteryImage != nullptr && !Settings::getInstance()->getString("ShowBattery").empty())
 	{
@@ -491,11 +577,83 @@ void ControllerActivityComponent::applyTheme(const std::shared_ptr<ThemeData>& t
 	updateBatteryInfo();
 }
 
+void ControllerActivityComponent::updateNetworkInfo()
+{
+	// Read state written by es-status-daemon: 0=off 1=no-ip 2=connected 3=sharing 4=service-up
+	FILE* f = fopen("/tmp/es-wifi-state", "r");
+	if (f)
+	{
+		int state = -1;
+		int rd = fscanf(f, "%d", &state);
+		fclose(f);
+		if (rd == 1 && state >= 0 && state <= 4)
+		{
+			mNetworkState = state;
+			mNetworkConnected = (state >= 2);
+			return;
+		}
+	}
+
+	// Fallback: shell exec rate-limited to every 30s
+	static int fallbackTimer = 30000;
+	fallbackTimer += 5000;
+	if (fallbackTimer >= 30000)
+	{
+		fallbackTimer = 0;
+		std::string nmcliStatus = readShellOutput("nmcli -t -f DEVICE,STATE dev 2>/dev/null | grep -E '^wlan.*:connected$'");
+		if (nmcliStatus.find("connected") != std::string::npos)
+		{
+			mNetworkConnected = true;
+			mNetworkState = 2;
+		}
+		else
+		{
+			mNetworkConnected = false;
+			mNetworkState = 1;
+		}
+	}
+}
+
+void ControllerActivityComponent::updateBluetoothInfo()
+{
+	// Read state written by es-status-daemon: 0=off 1=active-no-device 2=device-connected
+	FILE* f = fopen("/tmp/es-bt-state", "r");
+	if (f)
+	{
+		int state = -1;
+		int rd = fscanf(f, "%d", &state);
+		fclose(f);
+		if (rd == 1 && state >= 0 && state <= 2)
+		{
+			mBluetoothState = state;
+			return;
+		}
+	}
+
+	// Fallback: shell exec rate-limited to every 30s
+	static int fallbackTimer = 30000;
+	fallbackTimer += 5000;
+	if (fallbackTimer >= 30000)
+	{
+		fallbackTimer = 0;
+		std::string svc = readShellOutput("systemctl is-active bluetooth 2>/dev/null");
+		mBluetoothState = (svc.find("active") != std::string::npos) ? 1 : 0;
+	}
+}
+
+void ControllerActivityComponent::startFastNetworkCheck()
+{
+	mNetworkCheckTime = 5000;
+	mBtFlagThrottle = 0;
+	updateNetworkInfo();
+	updateBluetoothInfo();
+}
+
 void ControllerActivityComponent::updateBatteryInfo()
 {
 	mBatteryInfoChanged = false;
 
-	if ((mView & BATTERY) == 0)
+	if ((mView & BATTERY) == 0 || !Settings::getInstance()->getBool("ShowBatteryIndicator") || Settings::getInstance()->getString("ShowBattery").empty())
 	{
 		mBatteryInfo.hasBattery = false;
 		return;
@@ -518,6 +676,9 @@ void ControllerActivityComponent::updateBatteryInfo()
 	}
 
 	mBatteryInfo = info;
+
+	if (mBatteryStateCallback && mBatteryInfo.hasBattery)
+		mBatteryStateCallback(mBatteryInfo.level, mBatteryInfo.isCharging);
 
 	if (mBatteryInfo.hasBattery)
 	{

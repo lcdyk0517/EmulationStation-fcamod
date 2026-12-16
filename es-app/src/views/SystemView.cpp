@@ -23,6 +23,7 @@
 #include "CollectionSystemManager.h"
 #include "resources/TextureDataManager.h"
 #include "guis/GuiTextEditPopup.h"
+#include "SystemScreenSaver.h"
 #include "guis/GuiTextEditPopupKeyboard.h"
 #include "TextToSpeech.h"
 #include "BindingManager.h"
@@ -42,6 +43,8 @@ SystemView::SystemView(Window* window) : GuiComponent(window),
 	mExtrasFadeOpacity = 0.0f;
 	mExtrasFadeMove = 0.0f;
 	mScreensaverActive = false;
+	mClockScreenSaver = nullptr;
+	mClockSaverActive = false;
 	mDisable = false;
 	mLastCursor = 0;
 	mExtrasFadeOldCursor = -1;
@@ -61,6 +64,12 @@ SystemView::SystemView(Window* window) : GuiComponent(window),
 
 SystemView::~SystemView()
 {
+	if (mClockScreenSaver != nullptr)
+	{
+		delete mClockScreenSaver;
+		mClockScreenSaver = nullptr;
+	}
+
 	WatchersManager::UnregisterNotify(this);
 	mCarousel.attach(nullptr);
 
@@ -509,7 +518,15 @@ bool SystemView::input(InputConfig* config, Input input)
 
 		if (config->isMappedTo("select", input))
 		{
-			GuiMenu::openQuitMenu_static(mWindow, true);
+			// Toggle clock screensaver
+			if (mClockSaverActive)
+				mClockSaverActive = false;
+			else
+			{
+				if (mClockScreenSaver == nullptr)
+					mClockScreenSaver = new ClockScreenSaver(mWindow);
+				mClockSaverActive = true;
+			}
 			return true;
 		}
 
@@ -618,6 +635,12 @@ void SystemView::OnWatcherChanged(IWatcher* component)
 
 void SystemView::update(int deltaTime)
 {
+	if (mClockSaverActive && mClockScreenSaver)
+	{
+		mClockScreenSaver->update(deltaTime);
+		return;
+	}
+
 	// Watcher notifications arrive on a worker thread; refresh the theme here.
 	if (mNetworkBindingsDirty.exchange(false))
 		updateExtraTextBinding();
@@ -873,6 +896,13 @@ void SystemView::render(const Transform4x4f& parentTrans)
 	if (mEntries.size() == 0 || !mVisible)
 		return;  // nothing to render
 
+	if (mClockSaverActive && mClockScreenSaver)
+	{
+		Transform4x4f trans = Transform4x4f::Identity();
+		mClockScreenSaver->render(trans);
+		return;
+	}
+
 	Transform4x4f trans = getTransform() * parentTrans;
 
 	auto rect = Renderer::getScreenRect(trans, mSize);
@@ -905,6 +935,13 @@ void SystemView::render(const Transform4x4f& parentTrans)
 
 std::vector<HelpPrompt> SystemView::getHelpPrompts()
 {
+	if (mClockSaverActive)
+	{
+		std::vector<HelpPrompt> prompts;
+		prompts.push_back(HelpPrompt("select", _("EXIT CLOCK")));
+		return prompts;
+	}
+
 	std::vector<HelpPrompt> prompts = mCarousel.getHelpPrompts();
 
 	prompts.push_back(HelpPrompt(BUTTON_OK, _("SELECT"), [&] {ViewController::get()->goToGameList(getSelected()); }));
@@ -924,6 +961,9 @@ std::vector<HelpPrompt> SystemView::getHelpPrompts()
 
 	if (SystemData::IsManufacturerSupported && !mCarousel.hasGroups())
 		prompts.push_back(HelpPrompt("b", _("NAVIGATION BAR"), [&] { showNavigationBar(); }));
+
+	if (!UIModeController::getInstance()->isUIModeKid())
+		prompts.push_back(HelpPrompt("select", _("CLOCK SCREENSAVER")));
 
 #ifdef _ENABLE_FILEMANAGER_
 	if (UIModeController::getInstance()->isUIModeFull()) {

@@ -35,6 +35,7 @@
 #include "TextToSpeech.h"
 #include "LocaleES.h"
 #include "guis/GuiMsgBox.h"
+#include "guis/arkos4clone/FreqProfile.h"
 #include "Paths.h"
 #include "resources/TextureData.h"
 #include "views/gamelist/GameNameFormatter.h"
@@ -703,6 +704,9 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
 		logCommand = Utils::String::replace(logCommand, "-netplaypass " + options.netplayClientPassword, "-netplaypass ***");
 
 	LOG(LogInfo) << "	" << logCommand;
+
+	// Apply per-system CPU/GPU/DMC frequency profile; restored on scope exit
+	FreqProfile::GameFreqGuard freqGuard(getSystemName());
 
 	auto p2kConv = convertP2kFile();
 

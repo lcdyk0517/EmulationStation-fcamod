@@ -54,6 +54,23 @@ private:
 	ImageComponent*		mImage;	
 };
 
+// Clock screensaver class
+class ClockScreenSaver : public GuiComponent
+{
+public:
+	ClockScreenSaver(Window* window);
+	~ClockScreenSaver();
+
+	void render(const Transform4x4f& transform) override;
+	void update(int deltaTime) override;
+
+private:
+	TextComponent*		mLabelTime;
+	TextComponent*		mLabelDate;
+	int 				mDateTimeUpdateAccumulator;
+	time_t				mDateTimeLastUpdate;
+};
+
 class SystemScreenSaver;
 
 class VideoScreenSaver : public GameScreenSaverBase
@@ -96,6 +113,7 @@ public:
 
 private:
 	unsigned long countGameListNodes(bool video = false);
+	void restoreBrightness();
 
 	std::string pickRandomGameMedia(bool video = false);
 	std::string pickRandomCustomImage(bool video = false);
@@ -127,6 +145,7 @@ private:
 	std::string		mGameName;
 	std::string		mSystemName;
 	int 			mVideoChangeTime;
+	int				mSavedBrightness;
 	bool			mLoadingNext;
 
 };

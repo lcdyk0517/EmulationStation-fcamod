@@ -121,6 +121,14 @@ set(ES_HEADERS
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HardwareInfo.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/FreqProfile.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/BatteryPlus.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/GammaControl.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/LedControl.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ScreenControl.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/SystemSettings.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/WifiManager.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiArkOS4CloneSettings.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiVolumeKeyCalibration.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHotspot.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiJoystickCalibration.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiTools.h
@@ -258,6 +266,14 @@ set(ES_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HardwareInfo.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/FreqProfile.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/BatteryPlus.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/GammaControl.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/LedControl.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ScreenControl.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/SystemSettings.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/WifiManager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiArkOS4CloneSettings.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiVolumeKeyCalibration.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiHotspot.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiJoystickCalibration.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiTools.cpp
@@ -348,6 +364,11 @@ endif()
 
 add_executable(emulationstation ${ES_SOURCES} ${ES_HEADERS})
 target_link_libraries(emulationstation ${COMMON_LIBRARIES} es-core)
+
+# GCC 8 keeps std::filesystem in a separate library
+if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)
+	target_link_libraries(emulationstation stdc++fs)
+endif()
 
 # special properties for Windows builds
 if(MSVC)

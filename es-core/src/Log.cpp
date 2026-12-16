@@ -20,6 +20,7 @@
 #include <Windows.h>
 #elif defined(__linux__)
 #include <unistd.h>
+#include <sys/syscall.h>
 #endif
 
 LogLevel Log::mReportingLevel = (LogLevel) -1;
@@ -211,7 +212,7 @@ static inline uint64_t getOsThreadId()
 #if defined(_WIN32)
     return static_cast<uint64_t>(GetCurrentThreadId());
 #elif defined(__linux__)
-    return static_cast<uint64_t>(::gettid());
+    return static_cast<uint64_t>(::syscall(SYS_gettid));
 #elif defined(__APPLE__)
     uint64_t tid;
     pthread_threadid_np(nullptr, &tid);

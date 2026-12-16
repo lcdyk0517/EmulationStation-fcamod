@@ -33,7 +33,16 @@
 #include "LocaleES.h"
 #include <SystemConf.h>
 #include "guis/arkos4clone/SdCardControl.h"
+#include "guis/arkos4clone/LedControl.h"
+#include "guis/arkos4clone/SystemSettings.h"
+#include "guis/arkos4clone/GammaControl.h"
+#include "guis/arkos4clone/ScreenControl.h"
 #include "guis/GuiJoystickCalibration.h"
+#include "components/BatteryIndicatorComponent.h"
+#include <unistd.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 #include "ApiSystem.h"
 #include "AudioManager.h"
 #include "NetworkThread.h"
@@ -495,6 +504,18 @@ int main(int argc, char* argv[])
 
 	srand((unsigned int)time(NULL));
 
+#if defined(__GLIBC__)
+	// glibc gives each render/decode thread its own malloc arena and keeps
+	// freed memory in them, so RSS keeps growing while browsing on 1 GB
+	// handhelds. Cap the arenas and let the idle loop trim the heap back to
+	// the live working set.
+	mallopt(M_ARENA_MAX, 2);
+	mallopt(M_TRIM_THRESHOLD, 512 * 1024);
+	// big allocations (decoded images) on mmap: freeing them returns the
+	// memory to the system at once
+	mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+#endif
+
 	std::locale::global(std::locale("C"));
 
 	if(!parseArgs(argc, argv))
@@ -592,6 +613,7 @@ int main(int argc, char* argv[])
 	}
 
 	// 电源灯: 恢复各 LED 的阈值与开关状态
+	if (Utils::FileSystem::exists("/sys/devices/platform/power-leds"))
 	{
 		for (const char* label : { "red", "green", "blue" })
 		{
@@ -616,7 +638,9 @@ int main(int argc, char* argv[])
 		}
 	}
 
-	// joystick settings / calibration
+	// joystick settings / calibration (rk3562 boards)
+	if (Utils::FileSystem::exists("/sys/devices/platform/play_joystick") ||
+	    Utils::FileSystem::exists("/sys/devices/platform/rk3562-joystick"))
 	{
 		const std::string node = Utils::FileSystem::exists("/sys/devices/platform/play_joystick")
 			? "/sys/devices/platform/play_joystick"
@@ -630,19 +654,18 @@ int main(int argc, char* argv[])
 			system(("sudo -n sh -c 'echo 1 > " + node + "/swap_xy'").c_str());
 		if (Settings::getInstance()->getBool("LinearTriggers"))
 			system(("sudo -n sh -c 'echo 1 > " + node + "/linear_triggers'").c_str());
-		GuiJoystickCalibration::applyCalibrationOnStartup();
 	}
 
-	// gamma restore (fallback when colortemp is not installed)
-	if (!Utils::FileSystem::exists("/usr/local/bin/colortemp"))
-	{
-		const std::string home = getenv("HOME") ? getenv("HOME") : "/home/ark";
-		std::ifstream gammaFile(home + "/.config/gamma/GAMMA.VALUE");
-		float gr, gg, gb;
-		if (gammaFile >> gr >> gg >> gb)
-			system(("sudo -n env HOME=" + home + " /usr/local/bin/gamma -r " + std::to_string(gr) + " -g " + std::to_string(gg) + " -b " + std::to_string(gb)).c_str());
-	}
-
+	// ArkOS4Clone (3326) startup hooks
+	LedControl::checkAndApplyLedOnStartup();
+	LedControl::applyPowerLedOnStartup();
+	GuiJoystickCalibration::applyCalibrationOnStartup();
+	SystemSettings::applyStickSwitchOnStartup();
+	SystemSettings::applyDeadZoneOnStartup();
+	SystemSettings::applyVolumeAdcCalibrationOnStartup();
+	SystemSettings::applyButtonSwapOnStartup();
+	GammaControl::applyGammaOnStartup();
+	ScreenControl::applyRefreshRateOnStartup();
 	SdCardControl::applyRomsModeOnStartup();
 
 	Window window;
@@ -657,6 +680,13 @@ int main(int argc, char* argv[])
 	}
 
 	Renderer::setWindowResizable(false);
+
+	// Set battery state callback for power LED updates
+	if (auto bat = window.getBatteryIndicator())
+		bat->setBatteryStateCallback([](int level, bool charging) {
+			LedControl::applyPowerLed();
+			LedControl::applyPixelLed();
+		});
 
 	bool splashScreen = Settings::getInstance()->getBool("SplashScreen");
 	bool splashScreenProgress = Settings::getInstance()->getBool("SplashScreenProgress");
@@ -691,6 +721,42 @@ int main(int argc, char* argv[])
 
 		// we can't handle es_systems.cfg file problems inside ES itself, so display the error message then quit
 		window.pushGui(new GuiMsgBox(&window, errorMsg, _("QUIT"), [] { Utils::Platform::quitES(); }));
+	}
+
+	// Check for OTA upgrade config restore
+	const std::string otaBackupFile = "/home/ark/arkos4clone.tar";
+	if (Utils::FileSystem::exists(otaBackupFile))
+	{
+		window.pushGui(new GuiMsgBox(&window,
+			_("OTA UPGRADE DETECTED.\nWOULD YOU LIKE TO RESTORE YOUR PREVIOUS CONFIGURATION?"),
+			_("YES"), [&otaBackupFile] {
+				// Extract tar to root directory
+				system(("tar xf " + otaBackupFile + " -C /").c_str());
+
+				// Get list of directories/files to fix ownership and permissions
+				FILE* pipe = popen(("tar tf " + otaBackupFile + " | head -20").c_str(), "r");
+				if (pipe) {
+					char buffer[256];
+					while (fgets(buffer, sizeof(buffer), pipe)) {
+						std::string path(buffer);
+						while (!path.empty() && (path.back() == '\n' || path.back() == '\r'))
+							path.pop_back();
+
+						if (!path.empty()) {
+							system(("chown -R ark:ark /" + path).c_str());
+							system(("chmod -R 777 /" + path).c_str());
+						}
+					}
+					pclose(pipe);
+				}
+
+				unlink(otaBackupFile.c_str());
+				LOG(LogInfo) << "OTA config restored from " << otaBackupFile;
+			},
+			_("NO"), [&otaBackupFile] {
+				unlink(otaBackupFile.c_str());
+				LOG(LogInfo) << "OTA config restore skipped, backup deleted";
+			}));
 	}
 
 	SystemConf* systemConf = SystemConf::getInstance();
@@ -914,6 +980,20 @@ int main(int argc, char* argv[])
 		// cap deltaTime if it ever goes negative
 		if(deltaTime < 0)
 			deltaTime = 1000;
+
+#if defined(__GLIBC__)
+		// After 15 s without input, hand freed heap pages back to the OS
+		// (at most once a minute).
+		{
+			static int s_lastTrim = 0;
+			const int now = SDL_GetTicks();
+			if (now - ps_time > 15000 && now - s_lastTrim > 60000)
+			{
+				malloc_trim(0);
+				s_lastTrim = now;
+			}
+		}
+#endif
 
 		TRYCATCH("Window.update" ,window.update(deltaTime))	
 		TRYCATCH("Window.render", window.render())

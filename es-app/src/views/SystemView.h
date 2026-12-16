@@ -21,6 +21,7 @@
 
 #include "SystemViewControlWrapper.h"
 
+class ClockScreenSaver;
 class AnimatedImageComponent;
 class SystemData;
 class VideoVlcComponent;
@@ -123,6 +124,8 @@ private:
 	std::atomic<bool> mNetworkBindingsDirty{false};
 	bool			mDisable;
 	bool			mScreensaverActive;
+	ClockScreenSaver* mClockScreenSaver;
+	bool			mClockSaverActive;
 
 	MultiStateInput mYButton;
 

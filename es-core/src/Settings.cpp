@@ -196,6 +196,9 @@ void Settings::setDefaults()
 	mBoolMap["MoveCarousel"] = true;
 	mBoolMap["SaveGamelistsOnExit"] = true;
 	mStringMap["ShowBattery"] = "text";
+	mBoolMap["ShowBatteryIndicator"] = true;
+	mBoolMap["networkIcon"] = true;
+	mBoolMap["bluetoothIcon"] = true;
 	mBoolMap["CheckBiosesAtLaunch"] = true;
 	mBoolMap["RemoveMultiDiskContent"] = true;
 	mBoolMap["PackGamelists"] = false;
@@ -355,6 +358,14 @@ void Settings::setDefaults()
 	mBoolMap["OptimizeVideo"] = true;
 
 	mBoolMap["ShowFilenames"] = false;
+
+	// Pixel2S battery bar led mode: 0 = off, 1 = manual, 2 = battery bar
+	mIntMap["PixelLedMode"] = 2;
+	mBoolMap["PixelLed0On"] = false;
+	mBoolMap["PixelLed1On"] = false;
+	mBoolMap["PixelLed2On"] = false;
+	mBoolMap["PixelLed3On"] = false;
+	mBoolMap["PixelLed4On"] = false;
 
 #if defined(_WIN32)
 	mBoolMap["HideWindow"] = false;
