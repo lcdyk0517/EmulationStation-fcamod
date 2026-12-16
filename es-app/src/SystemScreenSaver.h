@@ -54,23 +54,6 @@ private:
 	ImageComponent*		mImage;	
 };
 
-// Clock screensaver class
-class ClockScreenSaver : public GuiComponent
-{
-public:
-	ClockScreenSaver(Window* window);
-	~ClockScreenSaver();
-
-	void render(const Transform4x4f& transform) override;
-	void update(int deltaTime) override;
-
-private:
-	TextComponent*		mLabelTime;
-	TextComponent*		mLabelDate;
-	int 				mDateTimeUpdateAccumulator;
-	time_t				mDateTimeLastUpdate;
-};
-
 class SystemScreenSaver;
 
 class VideoScreenSaver : public GameScreenSaverBase
