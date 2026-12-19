@@ -24,8 +24,6 @@
 #include "guis/GuiGameOptions.h"
 #include "views/gamelist/ISimpleGameListView.h"
 #include "guis/GuiSettings.h"
-#include "guis/arkos4clone/HardwareInfo.h"
-#include "guis/arkos4clone/FreqProfile.h"
 
 std::vector<std::string> GuiGamelistOptions::gridSizes {
 	"automatic", 
@@ -64,16 +62,6 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 
 	if (!isInRelevancyMode)
 	{
-		if (!fromPlaceholder)
-		{
-			if (mSystem->hasEmulatorSelection())
-				mMenu.addEntry(_("EMULATOR SETTINGS"), true, [this] { openEmulatorSettings(); }, "iconSystem");
-
-			if (!HardwareInfo::getCpuAvailableFreqs().empty() ||
-				HardwareInfo::hasGpuFreqControl() || HardwareInfo::hasDmcFreqControl())
-				mMenu.addEntry(_("PERFORMANCE SETTINGS"), true, [this] { openPerformanceSettings(); }, "");
-		}
-
 		mMenu.addGroup(_("NAVIGATION"));
 
 		if (!Settings::getInstance()->getBool("ForceDisableFilters"))
@@ -263,7 +251,7 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 
 			bool showSystemOptions = ApiSystem::getInstance()->isScriptingSupported(ApiSystem::GAMESETTINGS) && (sysOptions->hasFeatures() || sysOptions->hasEmulatorSelection());
 			bool hasKeyboardInfo = (file && file->hasKeyboardMapping()) || srcSystem->getKeyboardMapping().isValid();
-			if (showSystemOptions && hasKeyboardInfo)
+			if (showSystemOptions || hasKeyboardInfo)
 			{
 				mMenu.addGroup(_("OPTIONS"));
 
@@ -281,6 +269,12 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 						GuiMenu::editKeyboardMappings(mWindow, srcSystem, false);
 					});
 				}
+
+				// The per-system emulator and core selection, last in the menu. It is saved
+				// through SystemConf (es_settings.cfg on this build), the same place the game
+				// launcher reads it back from.
+				if (showSystemOptions)
+					mMenu.addEntry(_("ADVANCED SYSTEM OPTIONS"), true, [this, sysOptions] { GuiMenu::popSystemConfigurationGui(mWindow, sysOptions); });
 			}
 		}
 	}
@@ -290,177 +284,6 @@ GuiGamelistOptions::GuiGamelistOptions(Window* window, IGameListView* gamelist, 
 	// center the menu
 	setSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
 	mMenu.animateTo(Vector2f((Renderer::getScreenWidth() - mMenu.getSize().x()) / 2, (Renderer::getScreenHeight() - mMenu.getSize().y()) / 2));
-}
-
-void GuiGamelistOptions::openEmulatorSettings()
-{
-	auto theme = ThemeData::getMenuTheme();
-
-	GuiSettings* s = new GuiSettings(mWindow, mSystem->getFullName().c_str());
-
-	auto emul_choice = std::make_shared<OptionListComponent<std::string>>(mWindow, _("EMULATOR"), false);
-	auto core_choice = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CORE"), false);
-
-	std::string currentEmul = mSystem->getEmulator(false);
-
-	emul_choice->add(_("AUTO"), "", false);
-
-	bool found = false;
-	for (auto emul : mSystem->getEmulators())
-	{
-		if (emul.name == currentEmul)
-			found = true;
-		emul_choice->add(emul.name, emul.name, emul.name == currentEmul);
-	}
-	if (!found)
-		emul_choice->selectFirstItem();
-
-	ComponentListRow row;
-	row.addElement(std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(_("EMULATOR")), theme->Text.font, theme->Text.color), true);
-	row.addElement(emul_choice, false);
-	s->addRow(row);
-
-	emul_choice->setSelectedChangedCallback([this, core_choice](std::string emulatorName)
-	{
-		std::string currentCore = mSystem->getCore(false);
-		core_choice->clear();
-		core_choice->add(_("AUTO"), "", false);
-
-		bool found = false;
-		for (auto& emulator : mSystem->getEmulators())
-		{
-			if (emulatorName != emulator.name)
-				continue;
-			for (auto core : emulator.cores)
-			{
-				core_choice->add(core.name, core.name, currentCore == core.name);
-				if (currentCore == core.name)
-					found = true;
-			}
-		}
-		if (!found)
-			core_choice->selectFirstItem();
-		else
-			core_choice->invalidate();
-	});
-
-	row.elements.clear();
-	row.addElement(std::make_shared<TextComponent>(mWindow, Utils::String::toUpper(_("CORE")), theme->Text.font, theme->Text.color), true);
-	row.addElement(core_choice, false);
-	s->addRow(row);
-
-	emul_choice->invalidate();
-
-	// governor
-	auto gov_choice = std::make_shared<OptionListComponent<std::string>>(mWindow, _("GOVERNOR"), false);
-	gov_choice->add(_("AUTO"), "", false);
-	std::vector<std::string> governors = HardwareInfo::getAvailableGovernors();
-	if (governors.empty())
-		governors = { "performance", "ondemand", "powersave" };
-	std::string currentGovernor = Settings::getInstance()->getString(mSystem->getName() + ".governor");
-	bool foundgov = false;
-	for (auto& govena : governors)
-	{
-		gov_choice->add(govena, govena, currentGovernor == govena);
-		if (currentGovernor == govena)
-			foundgov = true;
-	}
-	if (!foundgov)
-		gov_choice->selectFirstItem();
-	else
-		gov_choice->invalidate();
-	s->addWithLabel(_("GOVERNOR"), gov_choice);
-
-	s->addSaveFunc([this, emul_choice, core_choice, gov_choice]
-	{
-		Settings::getInstance()->setString(mSystem->getName() + ".emulator", emul_choice->getSelected());
-		Settings::getInstance()->setString(mSystem->getName() + ".core", core_choice->getSelected());
-		Settings::getInstance()->setString(mSystem->getName() + ".governor", gov_choice->getSelected());
-	});
-
-	mWindow->pushGui(s);
-}
-
-void GuiGamelistOptions::addFreqOption(GuiSettings* s, char which, const std::string& label,
-                                        const std::vector<std::string>& freqs, int divisor)
-{
-	auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
-
-	std::string current = FreqProfile::getSystemFreq(mSystem->getName(), which);
-
-	list->add(_("AUTO"), "", current.empty());
-
-	bool found = !current.empty();
-	for (const auto& freq : freqs)
-	{
-		int mhz = atoi(freq.c_str()) / divisor;
-		bool isSelected = (freq == current);
-		if (isSelected) found = true;
-		list->add(std::to_string(mhz) + " MHz", freq, isSelected);
-	}
-
-	if (!found)
-		list->selectFirstItem();
-
-	s->addWithLabel(label, list);
-
-	s->addSaveFunc([this, list, which] {
-		FreqProfile::setSystemFreq(mSystem->getName(), which, list->getSelected());
-	});
-}
-
-void GuiGamelistOptions::openPerformanceSettings()
-{
-	auto s = new GuiSettings(mWindow, _("PERFORMANCE SETTINGS"));
-
-	// CPU max frequency (kHz in sysfs)
-	auto cpuFreqs = HardwareInfo::getCpuAvailableFreqs();
-	if (!cpuFreqs.empty())
-		addFreqOption(s, 'c', _("CPU MAX FREQ"), cpuFreqs, 1000);
-
-	// CPU core count (multi-core devices only)
-	int coreCount = HardwareInfo::getCpuCoreCount();
-	if (coreCount > 1)
-	{
-		auto coreList = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CPU CORES"), false);
-		std::string currentCores = FreqProfile::getSystemCores(mSystem->getName());
-
-		coreList->add(_("AUTO"), "", currentCores.empty());
-
-		bool found = !currentCores.empty();
-		for (int i = 1; i <= coreCount; i++)
-		{
-			std::string val = std::to_string(i);
-			bool isSelected = (val == currentCores);
-			if (isSelected) found = true;
-			coreList->add(val, val, isSelected);
-		}
-		if (!found)
-			coreList->selectFirstItem();
-
-		s->addWithLabel(_("CPU CORES"), coreList);
-		s->addSaveFunc([this, coreList] {
-			FreqProfile::setSystemCores(mSystem->getName(), coreList->getSelected());
-		});
-	}
-
-	// GPU max frequency (Hz in sysfs)
-	if (HardwareInfo::hasGpuFreqControl())
-	{
-		auto gpuFreqs = HardwareInfo::getGpuAvailableFreqs();
-		if (!gpuFreqs.empty())
-			addFreqOption(s, 'g', _("GPU MAX FREQ"), gpuFreqs, 1000000);
-	}
-
-	// DMC max frequency (Hz in sysfs)
-	if (HardwareInfo::hasDmcFreqControl())
-	{
-		auto dmcFreqs = HardwareInfo::getDmcAvailableFreqs();
-		if (!dmcFreqs.empty())
-			addFreqOption(s, 'd', _("DMC MAX FREQ"), dmcFreqs, 1000000);
-	}
-
-	mWindow->pushGui(s);
 }
 
 void GuiGamelistOptions::addTextFilterToMenu()
