@@ -164,7 +164,7 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 	// MAIN MENU
 	bool isFullUI = !UIModeController::getInstance()->isUIModeKid() && !UIModeController::getInstance()->isUIModeKiosk();
 
-	addEntry(_("dArkOS3562 SETTINGS"), true, [this] { openDArkOSSettings(); }, "iconSystem");
+	addEntry(_("dArsOS SETTINGS"), true, [this] { openDArkOSSettings(); }, "iconSystem");
 
 	// KODI >
 	// GAMES SETTINGS >
@@ -289,7 +289,7 @@ void GuiMenu::addVersionInfo()
 		else
 		{
 			std::string ver = ApiSystem::getInstance()->getVersion();
-			if (Utils::String::startsWith(ver, "dArkOS"))
+			if (Utils::String::startsWith(ver, "dArsOS"))
 				label = ver + buildDate;
 			else
 				label = ApiSystem::getInstance()->getApplicationName() + " V" + ver + buildDate;
@@ -1043,11 +1043,6 @@ void GuiMenu::openDeveloperSettings()
 	firstJoystickOnly->setState(Settings::getInstance()->getBool("FirstJoystickOnly"));
 	s->addWithLabel(_("CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"), firstJoystickOnly);
 	s->addSaveFunc([this, firstJoystickOnly] { Settings::getInstance()->setBool("FirstJoystickOnly", firstJoystickOnly->getState()); });
-
-  // Keep default behavior, but make it configurable
-  s->addSwitch(_("RIGHT ANALOG STICK CHANGES VOLUME"),
-             _("Move the right stick up/down to raise or lower the audio volume."),
-             "RightStickVolume", true, nullptr);
 
 #if defined(BATOCERA)
 	// PS3 controller enable
@@ -4622,7 +4617,7 @@ void GuiMenu::openNetworkSettings(bool selectWifiEnable)
 
 void GuiMenu::openDArkOSSettings()
 {
-	auto s = new GuiSettings(mWindow, _("dArkOS3562 SETTINGS"));
+	auto s = new GuiSettings(mWindow, _("dArsOS SETTINGS"));
 
 	// WIFI 二级菜单 (开关 / 网络 / 远程服务), 置顶
 	// 硬件能力 (console_detect -s): 摇杆灯控制方式 / 风扇.
@@ -5169,48 +5164,136 @@ void GuiMenu::openPerformanceSettingsGlobal()
 {
 	auto s = new GuiSettings(mWindow, _("PERFORMANCE SETTINGS"));
 
-
-	// CPU 最高频率
-	auto cpuFreqs = HardwareInfo::getCpuAvailableFreqs();
-	if (!cpuFreqs.empty())
-	{
-		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CPU MAX FREQ"), false);
-		const std::string current = HardwareInfo::getCpuMaxFreq();
-
-		bool found = false;
-		for (const auto& freq : cpuFreqs)
+	auto cpuRange = [](const std::vector<int>& cpus) {
+		std::string range;
+		size_t i = 0;
+		while (i < cpus.size())
 		{
-			const std::string label = std::to_string(atoi(freq.c_str()) / 1000) + " MHz";
-			list->add(label, freq, freq == current);
-			if (freq == current)
-				found = true;
+			size_t j = i;
+			while (j + 1 < cpus.size() && cpus[j + 1] == cpus[j] + 1)
+				j++;
+			if (!range.empty())
+				range += ",";
+			if (i == j)
+				range += std::to_string(cpus[i]);
+			else
+				range += std::to_string(cpus[i]) + "-" + std::to_string(cpus[j]);
+			i = j + 1;
 		}
-		if (!found)
-			list->selectFirstItem();
+		return range;
+	};
 
-		list->setSelectedChangedCallback([](const std::string& value) {
-			HardwareInfo::setCpuMaxFreq(value);
-		});
-		s->addWithLabel(_("CPU MAX FREQ"), list);
+	const auto clusters = HardwareInfo::getCpuClusters();
+
+	// CPU 最高频率: A527 有 big/little 两个 cpufreq policy, 各自独立设置
+	if (!clusters.empty())
+	{
+		for (const auto& cluster : clusters)
+		{
+			if (cluster.availableFreqs.empty())
+				continue;
+
+			const std::string range = clusters.size() > 1 ? cpuRange(cluster.cpus) : "";
+			const std::string label = range.empty()
+				? std::string(_("CPU MAX FREQ"))
+				: std::string(_("CPU MAX FREQ")) + " (CPU " + range + ")";
+			auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
+
+			bool found = false;
+			for (const auto& freq : cluster.availableFreqs)
+			{
+				const std::string itemLabel = std::to_string(atoi(freq.c_str()) / 1000) + " MHz";
+				list->add(itemLabel, freq, freq == cluster.maxFreq);
+				if (freq == cluster.maxFreq)
+					found = true;
+			}
+			if (!found)
+				list->selectFirstItem();
+
+			const std::string policy = cluster.policy;
+			list->setSelectedChangedCallback([policy](const std::string& value) {
+				HardwareInfo::setCpuClusterMaxFreq(policy, value);
+			});
+			s->addWithLabel(label, list);
+		}
+	}
+	else
+	{
+		auto cpuFreqs = HardwareInfo::getCpuAvailableFreqs();
+		if (!cpuFreqs.empty())
+		{
+			auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CPU MAX FREQ"), false);
+			const std::string current = HardwareInfo::getCpuMaxFreq();
+
+			bool found = false;
+			for (const auto& freq : cpuFreqs)
+			{
+				const std::string label = std::to_string(atoi(freq.c_str()) / 1000) + " MHz";
+				list->add(label, freq, freq == current);
+				if (freq == current)
+					found = true;
+			}
+			if (!found)
+				list->selectFirstItem();
+
+			list->setSelectedChangedCallback([](const std::string& value) {
+				HardwareInfo::setCpuMaxFreq(value);
+			});
+			s->addWithLabel(_("CPU MAX FREQ"), list);
+		}
 	}
 
-	// CPU 核心数
-	const int coreCount = HardwareInfo::getCpuCoreCount();
-	if (coreCount > 1)
+	// CPU 核心数: 按 cluster 独立控制在线核心数
+	if (!clusters.empty())
 	{
-		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CPU CORES"), false);
-		const int online = HardwareInfo::getOnlineCpuCount();
-
-		for (int i = 1; i <= coreCount; i++)
+		for (const auto& cluster : clusters)
 		{
-			const std::string value = std::to_string(i);
-			list->add(value, value, i == online);
-		}
+			const int total = (int)cluster.cpus.size();
+			if (total <= 1)
+				continue;
 
-		list->setSelectedChangedCallback([](const std::string& value) {
-			HardwareInfo::setCpuCores(atoi(value.c_str()));
-		});
-		s->addWithLabel(_("CPU CORES"), list);
+			const std::string range = clusters.size() > 1 ? cpuRange(cluster.cpus) : "";
+			const std::string label = range.empty()
+				? std::string(_("CPU CORES"))
+				: std::string(_("CPU CORES")) + " (CPU " + range + ")";
+			auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
+
+			int online = HardwareInfo::getOnlineCpuCountForCluster(cluster);
+			if (online < 1 || online > total)
+				online = total;
+
+			for (int i = 1; i <= total; i++)
+			{
+				const std::string value = std::to_string(i);
+				list->add(value, value, i == online);
+			}
+
+			const std::string policy = cluster.policy;
+			list->setSelectedChangedCallback([policy](const std::string& value) {
+				HardwareInfo::setCpuClusterCores(policy, atoi(value.c_str()));
+			});
+			s->addWithLabel(label, list);
+		}
+	}
+	else
+	{
+		const int coreCount = HardwareInfo::getCpuCoreCount();
+		if (coreCount > 1)
+		{
+			auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, _("CPU CORES"), false);
+			const int online = HardwareInfo::getOnlineCpuCount();
+
+			for (int i = 1; i <= coreCount; i++)
+			{
+				const std::string value = std::to_string(i);
+				list->add(value, value, i == online);
+			}
+
+			list->setSelectedChangedCallback([](const std::string& value) {
+				HardwareInfo::setCpuCores(atoi(value.c_str()));
+			});
+			s->addWithLabel(_("CPU CORES"), list);
+		}
 	}
 
 	// GPU 最高频率
@@ -5264,97 +5347,6 @@ void GuiMenu::openPerformanceSettingsGlobal()
 				HardwareInfo::setDmcMaxFreq(value);
 			});
 			s->addWithLabel(_("DMC MAX FREQ"), list);
-		}
-	}
-
-	// Loader 管理: 查看 eMMC/TF 的 Rockchip DDR loader 版本, 在 920/1560
-	// (v1.10) 之间切换; 写 TF 不留备份, 写 eMMC 先备份. 详见 loader-* 脚本.
-	s->addEntry(_("LOADER MANAGEMENT"), true, [this] { openLoaderManagement(); }, "iconAdvanced");
-
-	mWindow->pushGui(s);
-}
-
-void GuiMenu::openLoaderManagement()
-{
-	auto s = new GuiSettings(mWindow, _("LOADER MANAGEMENT"));
-
-	auto trim = [](std::string v) {
-		while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' '))
-			v.pop_back();
-		const size_t p = v.find_first_not_of(" \t\r\n");
-		return p == std::string::npos ? std::string() : v.substr(p);
-	};
-
-	const std::string emmcDev = trim(getShOutput("sudo -n /usr/local/bin/loader-targets 2>/dev/null | awk '$1==\"emmc\"{print $2}'"));
-	const std::string tfDev   = trim(getShOutput("sudo -n /usr/local/bin/loader-targets 2>/dev/null | awk '$1==\"tf\"{print $2}'"));
-
-	auto readVer = [&](const std::string& dev) -> std::string {
-		if (dev.empty())
-			return std::string(_("N/A"));
-		const std::string v = trim(getShOutput("sudo -n /usr/local/bin/loader-version " + dev + " 2>/dev/null"));
-		return v.empty() ? std::string(_("unknown")) : v;
-	};
-
-	// 当前 eMMC / TF 的 loader 版本 (只读展示)
-	s->addEntry(std::string(_("EMMC LOADER")) + ": " + readVer(emmcDev), false, [] {}, "iconAdvanced");
-	s->addEntry(std::string(_("TF LOADER")) + ": " + readVer(tfDev), false, [] {}, "iconAdvanced");
-
-	// 只更新 eMMC 引导 (固定 920MHz v1.10); TF 只读展示, 不写入.
-	if (!emmcDev.empty())
-	{
-		// 先问是否备份, 再弹写入确认 (eMMC 写引导区有变砖风险)
-		s->addEntry(_("UPDATE EMMC LOADER (920)"), true, [this]() {
-			mWindow->pushGui(new GuiMsgBox(mWindow,
-				_("Back up the current eMMC loader before writing?"),
-				_("BACKUP"), [this]() {
-					mWindow->pushGui(new GuiMsgBox(mWindow,
-						_("Confirm writing the selected loader to eMMC? A power loss during the write may brick the device."),
-						_("YES, WRITE"), [this]() {
-							const std::string out = getShOutput("sudo -n /usr/local/bin/loader-write 920 emmc backup 2>&1");
-							mWindow->pushGui(new GuiMsgBox(mWindow, out.empty() ? std::string(_("Done.")) : out, _("OK"), nullptr, ICON_INFORMATION));
-						},
-						_("CANCEL"), nullptr, ICON_WARNING));
-				},
-				_("NO BACKUP"), [this]() {
-					mWindow->pushGui(new GuiMsgBox(mWindow,
-						_("Confirm writing the selected loader to eMMC WITHOUT backup? A power loss during the write may brick the device."),
-						_("YES, WRITE"), [this]() {
-							const std::string out = getShOutput("sudo -n /usr/local/bin/loader-write 920 emmc nobackup 2>&1");
-							mWindow->pushGui(new GuiMsgBox(mWindow, out.empty() ? std::string(_("Done.")) : out, _("OK"), nullptr, ICON_INFORMATION));
-						},
-						_("CANCEL"), nullptr, ICON_WARNING));
-				},
-				_("CANCEL"), nullptr, ICON_WARNING));
-		}, "iconAdvanced");
-	}
-
-	// 本机(机型+Serial)的 loader 备份 -> 恢复入口; 没有匹配则不显示
-	{
-		const std::string list = getShOutput("sudo -n /usr/local/bin/loader-restore --list 2>/dev/null");
-		std::string cur;
-		for (size_t i = 0; i <= list.size(); ++i)
-		{
-			if (i == list.size() || list[i] == '\n')
-			{
-				const std::string path = trim(cur);
-				cur.clear();
-				if (path.empty())
-					continue;
-				const std::string name = Utils::FileSystem::getFileName(path);
-				s->addEntry(std::string(_("RESTORE EMMC LOADER")) + ": " + name, true, [this, path]() {
-					mWindow->pushGui(new GuiMsgBox(mWindow,
-						_("Restore the eMMC loader from this backup? The current loader is backed up first. A power loss during the write may brick the device."),
-						_("YES, RESTORE"), [this, path]() {
-							const std::string out = getShOutput("sudo -n /usr/local/bin/loader-restore '" + path + "' 2>&1");
-							mWindow->pushGui(new GuiMsgBox(mWindow, out.empty() ? std::string(_("Done.")) : out, _("OK"), nullptr, ICON_INFORMATION));
-						},
-						_("CANCEL"), nullptr, ICON_WARNING));
-				}, "iconAdvanced");
-			}
-			else
-			{
-				cur.push_back(list[i]);
-			}
 		}
 	}
 

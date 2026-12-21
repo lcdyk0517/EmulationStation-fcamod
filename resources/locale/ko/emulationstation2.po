@@ -1228,7 +1228,7 @@ msgstr "최대 640x480"
 msgid "MAIN MENU"
 msgstr "메인 메뉴"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"

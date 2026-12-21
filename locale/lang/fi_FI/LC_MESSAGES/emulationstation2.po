@@ -1233,7 +1233,7 @@ msgstr "korkeintaan 640x480"
 msgid "MAIN MENU"
 msgstr "PÄÄVALIKKO"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"
@@ -1516,12 +1516,6 @@ msgstr ""
 msgid "CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"
 msgstr "OHJAA EMULATIONSTATIONIA PELKÄLLÄ OHJAUSSAUVALLA"
 
-msgid "RIGHT ANALOG STICK CHANGES VOLUME"
-msgstr ""
-
-msgid "Move the right stick up/down to raise or lower the audio volume."
-msgstr ""
-
 msgid "ENABLE PS3 CONTROLLER SUPPORT"
 msgstr ""
 
@@ -1578,6 +1572,9 @@ msgid "OPTIMIZE VIDEO VRAM USAGE"
 msgstr "OPTIMOI VIDEOIDEN VIDEOMUISTIN KÄYTÖN"
 
 msgid "USE FILESYSTEM CACHE"
+msgstr ""
+
+msgid "Scan Ports folder on boot"
 msgstr ""
 
 msgid "REBOOT REQUIRED TO APPLY THE NEW CONFIGURATION"
@@ -1654,6 +1651,9 @@ msgstr "VALITSE AIKAVYÖHYKKEESI"
 
 msgid "TIME ZONE"
 msgstr "AIKAVYÖHYKE"
+
+msgid "TIMEZONE"
+msgstr ""
 
 msgid "SHOW CLOCK IN 12-HOUR FORMAT"
 msgstr "NÄYTÄ KELLO 12 TUNNIN MUODOSSA"
@@ -2480,57 +2480,6 @@ msgid "GPU MAX FREQ"
 msgstr ""
 
 msgid "DMC MAX FREQ"
-msgstr ""
-
-msgid "LOADER MANAGEMENT"
-msgstr ""
-
-msgid "unknown"
-msgstr ""
-
-msgid "EMMC LOADER"
-msgstr ""
-
-msgid "TF LOADER"
-msgstr ""
-
-msgid "UPDATE EMMC LOADER (920)"
-msgstr ""
-
-msgid "Back up the current eMMC loader before writing?"
-msgstr ""
-
-msgid "BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC? A power loss during the write "
-"may brick the device."
-msgstr ""
-
-msgid "YES, WRITE"
-msgstr ""
-
-msgid "Done."
-msgstr ""
-
-msgid "NO BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC WITHOUT backup? A power loss "
-"during the write may brick the device."
-msgstr ""
-
-msgid "RESTORE EMMC LOADER"
-msgstr ""
-
-msgid ""
-"Restore the eMMC loader from this backup? The current loader is backed up "
-"first. A power loss during the write may brick the device."
-msgstr ""
-
-msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"

@@ -1228,7 +1228,7 @@ msgstr "최대 640x480"
 msgid "MAIN MENU"
 msgstr "메인 메뉴"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"
@@ -1513,12 +1513,6 @@ msgstr ""
 msgid "CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"
 msgstr "첫 번째 조이스틱으로만 에뮬레이션스테이션 제어"
 
-msgid "RIGHT ANALOG STICK CHANGES VOLUME"
-msgstr "오른쪽 아날로그 스틱으로 볼륨 조절"
-
-msgid "Move the right stick up/down to raise or lower the audio volume."
-msgstr "오른쪽 스틱을 위아래로 움직여 오디오 볼륨을 높이거나 낮추세요."
-
 msgid "ENABLE PS3 CONTROLLER SUPPORT"
 msgstr "플레이스테이션3 컨트롤러 지원 활성화"
 
@@ -1577,6 +1571,9 @@ msgstr "비디오 VRAM 사용 최적화"
 
 msgid "USE FILESYSTEM CACHE"
 msgstr "파일 시스템 캐시 사용"
+
+msgid "Scan Ports folder on boot"
+msgstr ""
 
 msgid "REBOOT REQUIRED TO APPLY THE NEW CONFIGURATION"
 msgstr "새 구성을 적용하려면 재부팅이 필요함"
@@ -1652,6 +1649,9 @@ msgstr "시간대 선택"
 
 msgid "TIME ZONE"
 msgstr "시간대"
+
+msgid "TIMEZONE"
+msgstr ""
 
 msgid "SHOW CLOCK IN 12-HOUR FORMAT"
 msgstr "시간을 12시간 형식으로 표시"
@@ -2474,57 +2474,6 @@ msgid "GPU MAX FREQ"
 msgstr ""
 
 msgid "DMC MAX FREQ"
-msgstr ""
-
-msgid "LOADER MANAGEMENT"
-msgstr ""
-
-msgid "unknown"
-msgstr ""
-
-msgid "EMMC LOADER"
-msgstr ""
-
-msgid "TF LOADER"
-msgstr ""
-
-msgid "UPDATE EMMC LOADER (920)"
-msgstr ""
-
-msgid "Back up the current eMMC loader before writing?"
-msgstr ""
-
-msgid "BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC? A power loss during the write "
-"may brick the device."
-msgstr ""
-
-msgid "YES, WRITE"
-msgstr ""
-
-msgid "Done."
-msgstr ""
-
-msgid "NO BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC WITHOUT backup? A power loss "
-"during the write may brick the device."
-msgstr ""
-
-msgid "RESTORE EMMC LOADER"
-msgstr ""
-
-msgid ""
-"Restore the eMMC loader from this backup? The current loader is backed up "
-"first. A power loss during the write may brick the device."
-msgstr ""
-
-msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"
@@ -4960,6 +4909,12 @@ msgstr ""
 #, c-format
 msgid "%s IS NOT ANSWERING"
 msgstr ""
+
+#~ msgid "RIGHT ANALOG STICK CHANGES VOLUME"
+#~ msgstr "오른쪽 아날로그 스틱으로 볼륨 조절"
+
+#~ msgid "Move the right stick up/down to raise or lower the audio volume."
+#~ msgstr "오른쪽 스틱을 위아래로 움직여 오디오 볼륨을 높이거나 낮추세요."
 
 #~ msgid "START NEW GAME"
 #~ msgstr "새 게임 시작"

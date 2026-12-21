@@ -1229,7 +1229,7 @@ msgstr "максимум 640x480"
 msgid "MAIN MENU"
 msgstr "ГОЛОВНЕ МЕНЮ"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"
@@ -1517,12 +1517,6 @@ msgstr ""
 msgid "CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"
 msgstr "КЕРУВАТИ EMULATIONSTATION ЛИШЕ ПЕРШИМ ДЖОЙСТИКОМ"
 
-msgid "RIGHT ANALOG STICK CHANGES VOLUME"
-msgstr "ПРАВИЙ АНАЛОГОВИЙ СТІК ЗМІНЮЄ ГУЧНІСТЬ"
-
-msgid "Move the right stick up/down to raise or lower the audio volume."
-msgstr "Рухайте правий стік угору/вниз, щоб збільшити або зменшити гучність."
-
 msgid "ENABLE PS3 CONTROLLER SUPPORT"
 msgstr "УВІМКНУТИ ПІДТРИМКУ КОНТРОЛЕРА PS3"
 
@@ -1584,6 +1578,9 @@ msgstr "ОПТИМІЗУВАТИ ВИКОРИСТАННЯ VRAM ВІДЕО"
 
 msgid "USE FILESYSTEM CACHE"
 msgstr "ВИКОРИСТОВУВАТИ КЕШ ФАЙЛОВОЇ СИСТЕМИ"
+
+msgid "Scan Ports folder on boot"
+msgstr ""
 
 msgid "REBOOT REQUIRED TO APPLY THE NEW CONFIGURATION"
 msgstr "ДЛЯ ЗАСТОСУВАННЯ НОВОЇ КОНФІГУРАЦІЇ ПОТРІБНЕ ПЕРЕЗАВАНТАЖЕННЯ"
@@ -1659,6 +1656,9 @@ msgstr "ОБЕРІТЬ СВІЙ ЧАСОВИЙ ПОЯС"
 
 msgid "TIME ZONE"
 msgstr "ЧАСОВИЙ ПОЯС"
+
+msgid "TIMEZONE"
+msgstr ""
 
 msgid "SHOW CLOCK IN 12-HOUR FORMAT"
 msgstr "ПОКАЗУВАТИ ГОДИННИК У 12-ГОДИННОМУ ФОРМАТІ"
@@ -2495,57 +2495,6 @@ msgid "GPU MAX FREQ"
 msgstr ""
 
 msgid "DMC MAX FREQ"
-msgstr ""
-
-msgid "LOADER MANAGEMENT"
-msgstr ""
-
-msgid "unknown"
-msgstr ""
-
-msgid "EMMC LOADER"
-msgstr ""
-
-msgid "TF LOADER"
-msgstr ""
-
-msgid "UPDATE EMMC LOADER (920)"
-msgstr ""
-
-msgid "Back up the current eMMC loader before writing?"
-msgstr ""
-
-msgid "BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC? A power loss during the write "
-"may brick the device."
-msgstr ""
-
-msgid "YES, WRITE"
-msgstr ""
-
-msgid "Done."
-msgstr ""
-
-msgid "NO BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC WITHOUT backup? A power loss "
-"during the write may brick the device."
-msgstr ""
-
-msgid "RESTORE EMMC LOADER"
-msgstr ""
-
-msgid ""
-"Restore the eMMC loader from this backup? The current loader is backed up "
-"first. A power loss during the write may brick the device."
-msgstr ""
-
-msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"
@@ -4990,6 +4939,13 @@ msgstr ""
 #, c-format
 msgid "%s IS NOT ANSWERING"
 msgstr ""
+
+#~ msgid "RIGHT ANALOG STICK CHANGES VOLUME"
+#~ msgstr "ПРАВИЙ АНАЛОГОВИЙ СТІК ЗМІНЮЄ ГУЧНІСТЬ"
+
+#~ msgid "Move the right stick up/down to raise or lower the audio volume."
+#~ msgstr ""
+#~ "Рухайте правий стік угору/вниз, щоб збільшити або зменшити гучність."
 
 #~ msgid "START NEW GAME"
 #~ msgstr "ПОЧАТИ НОВУ ГРУ"

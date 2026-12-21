@@ -1224,7 +1224,7 @@ msgstr "最大640X480"
 msgid "MAIN MENU"
 msgstr "主菜单"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"

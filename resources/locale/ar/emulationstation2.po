@@ -1260,7 +1260,7 @@ msgstr "الحد الأقصى 640x480"
 msgid "MAIN MENU"
 msgstr "القائمة الرئيسية"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"

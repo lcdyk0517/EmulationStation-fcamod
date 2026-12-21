@@ -1235,7 +1235,7 @@ msgstr "gehienez 640x480"
 msgid "MAIN MENU"
 msgstr "MENU NAGUSIA"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"

@@ -1228,7 +1228,7 @@ msgstr "máximo 640x480"
 msgid "MAIN MENU"
 msgstr "MENÚ PRINCIPAL"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"
@@ -1523,14 +1523,6 @@ msgstr ""
 msgid "CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"
 msgstr "CONTROLAR SISTEMA SOLO CON EL MANDO PRINCIPAL"
 
-msgid "RIGHT ANALOG STICK CHANGES VOLUME"
-msgstr "EL STICK ANALÓGICO DERECHO CAMBIA EL VOLUMEN"
-
-msgid "Move the right stick up/down to raise or lower the audio volume."
-msgstr ""
-"Mueva el joystick derecho hacia arriba o hacia abajo para subir o bajar el "
-"volumen del audio."
-
 msgid "ENABLE PS3 CONTROLLER SUPPORT"
 msgstr "ACTIVAR SOPORTE PARA MANDO DE PS3"
 
@@ -1590,6 +1582,9 @@ msgstr "OPTIMIZAR USO DE VRAM PARA VÍDEOS"
 
 msgid "USE FILESYSTEM CACHE"
 msgstr "USAR CACHE SISTEMA DE ARCHIVOS"
+
+msgid "Scan Ports folder on boot"
+msgstr ""
 
 msgid "REBOOT REQUIRED TO APPLY THE NEW CONFIGURATION"
 msgstr "ES NECESARIO REINICIAR PARA APLICAR LA NUEVA CONFIGURACIÓN"
@@ -1665,6 +1660,9 @@ msgstr "SELECCIONA TU ZONA HORARIA"
 
 msgid "TIME ZONE"
 msgstr "ZONA HORARIA"
+
+msgid "TIMEZONE"
+msgstr ""
 
 msgid "SHOW CLOCK IN 12-HOUR FORMAT"
 msgstr "MOSTRAR RELOJ EN FORMATO 12 HORAS"
@@ -2498,57 +2496,6 @@ msgid "GPU MAX FREQ"
 msgstr ""
 
 msgid "DMC MAX FREQ"
-msgstr ""
-
-msgid "LOADER MANAGEMENT"
-msgstr ""
-
-msgid "unknown"
-msgstr ""
-
-msgid "EMMC LOADER"
-msgstr ""
-
-msgid "TF LOADER"
-msgstr ""
-
-msgid "UPDATE EMMC LOADER (920)"
-msgstr ""
-
-msgid "Back up the current eMMC loader before writing?"
-msgstr ""
-
-msgid "BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC? A power loss during the write "
-"may brick the device."
-msgstr ""
-
-msgid "YES, WRITE"
-msgstr ""
-
-msgid "Done."
-msgstr ""
-
-msgid "NO BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC WITHOUT backup? A power loss "
-"during the write may brick the device."
-msgstr ""
-
-msgid "RESTORE EMMC LOADER"
-msgstr ""
-
-msgid ""
-"Restore the eMMC loader from this backup? The current loader is backed up "
-"first. A power loss during the write may brick the device."
-msgstr ""
-
-msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"
@@ -4997,6 +4944,14 @@ msgstr ""
 #, c-format
 msgid "%s IS NOT ANSWERING"
 msgstr ""
+
+#~ msgid "RIGHT ANALOG STICK CHANGES VOLUME"
+#~ msgstr "EL STICK ANALÓGICO DERECHO CAMBIA EL VOLUMEN"
+
+#~ msgid "Move the right stick up/down to raise or lower the audio volume."
+#~ msgstr ""
+#~ "Mueva el joystick derecho hacia arriba o hacia abajo para subir o bajar "
+#~ "el volumen del audio."
 
 #~ msgid "START NEW GAME"
 #~ msgstr "NUEVA PARTIDA"

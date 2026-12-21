@@ -304,7 +304,6 @@ void Settings::setDefaults()
 	mBoolMap["ScreenSaverVideoMute"] = false;
 	mBoolMap["VideoLowersMusic"] = true;
 	mBoolMap["VolumePopup"] = Settings::_VolumePopup;
-	mBoolMap["RightStickVolume"] = true;
 
 	mIntMap["MusicVolume"] = 128;
 	mIntMap["audio.ingame_volume"] = 70;
@@ -330,7 +329,8 @@ void Settings::setDefaults()
 	#ifdef _RPI_
 		mStringMap["AudioDevice"] = "PCM";
 	#else
-		mStringMap["AudioDevice"] = "Master";
+		/* A527 codec: real volume control is DAC (ADC1 fallback is capture-only). */
+		mStringMap["AudioDevice"] = "DAC";
 	#endif
 
 	mStringMap["AudioCard"] = "default";

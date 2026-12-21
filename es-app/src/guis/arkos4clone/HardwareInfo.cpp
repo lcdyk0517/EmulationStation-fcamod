@@ -4,100 +4,344 @@
 #include "LocaleES.h"
 
 #include <sstream>
+#include <fstream>
+#include <iterator>
 #include <cstdlib>
 #include <algorithm>
 #include <cctype>
+#include <glob.h>
 
 namespace HardwareInfo
 {
 
+namespace
+{
+    std::string readSysfs(const std::string& path)
+    {
+        std::ifstream in(path);
+        if (!in)
+            return "";
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+
+    std::string stripWhitespace(std::string value)
+    {
+        value.erase(std::remove_if(value.begin(), value.end(), ::isspace), value.end());
+        return value;
+    }
+
+    std::vector<std::string> splitTokens(const std::string& value)
+    {
+        std::vector<std::string> tokens;
+        std::istringstream stream(value);
+        std::string token;
+        while (stream >> token)
+            tokens.push_back(token);
+        return tokens;
+    }
+
+    std::vector<int> parseCpuList(std::string value)
+    {
+        std::replace(value.begin(), value.end(), ',', ' ');
+        std::vector<int> cpus;
+        for (const auto& token : splitTokens(value))
+        {
+            const size_t dash = token.find('-');
+            if (dash == std::string::npos)
+            {
+                char* end = nullptr;
+                long cpu = std::strtol(token.c_str(), &end, 10);
+                if (end && *end == '\0')
+                    cpus.push_back((int)cpu);
+                continue;
+            }
+
+            char* end = nullptr;
+            long first = std::strtol(token.substr(0, dash).c_str(), &end, 10);
+            if (!end || *end != '\0')
+                continue;
+            long last = std::strtol(token.substr(dash + 1).c_str(), &end, 10);
+            if (!end || *end != '\0')
+                continue;
+            for (long cpu = first; cpu <= last; cpu++)
+                cpus.push_back((int)cpu);
+        }
+
+        std::sort(cpus.begin(), cpus.end());
+        cpus.erase(std::unique(cpus.begin(), cpus.end()), cpus.end());
+        return cpus;
+    }
+
+    int policyIndex(const std::string& policy)
+    {
+        if (policy.compare(0, 6, "policy") == 0)
+            return atoi(policy.c_str() + 6);
+        return 0;
+    }
+
+    std::vector<std::string> readFrequencyList(const std::string& dir)
+    {
+        std::vector<std::string> freqs = splitTokens(readSysfs(dir + "/scaling_available_frequencies"));
+        if (!freqs.empty())
+            return freqs;
+
+        // Fallback for older kernels that only expose time_in_state/stats.
+        std::istringstream stream(readSysfs(dir + "/stats/time_in_state"));
+        std::string line;
+        while (std::getline(stream, line))
+        {
+            std::istringstream row(line);
+            std::string freq;
+            if (row >> freq)
+                freqs.push_back(freq);
+        }
+        return freqs;
+    }
+
+    std::string cpuOnlinePath(int cpu)
+    {
+        return "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/online";
+    }
+
+    bool isCpuOnline(int cpu)
+    {
+        const std::string value = stripWhitespace(readSysfs(cpuOnlinePath(cpu)));
+        // cpu0 (and kernels without CPU hotplug) have no online file and are always on.
+        return value.empty() || value == "1";
+    }
+}
+
 int getCpuCoreCount()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/devices/system/cpu/cpu[0-9]* 2>/dev/null | wc -l");
-    return atoi(result.c_str());
+    glob_t matches;
+    int count = 0;
+    if (glob("/sys/devices/system/cpu/cpu[0-9]*", GLOB_ONLYDIR, nullptr, &matches) == 0)
+        count = (int)matches.gl_pathc;
+    globfree(&matches);
+    return count;
 }
 
 int getOnlineCpuCount()
 {
+    std::vector<int> online = parseCpuList(readSysfs("/sys/devices/system/cpu/online"));
+    if (!online.empty())
+        return (int)online.size();
+
     int count = 0;
     int total = getCpuCoreCount();
-    for (int i = 0; i < total; i++) {
-        std::string result = ArkOSUtil::executeCommand("cat /sys/devices/system/cpu/cpu" + std::to_string(i) + "/online 2>/dev/null");
-        // Remove all whitespace including newlines
-        result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-        if (result == "1" || result.empty()) {  // cpu0 has no online file but is always on
+    for (int i = 0; i < total; i++)
+    {
+        if (isCpuOnline(i))
             count++;
-        }
     }
     return count;
 }
 
+std::vector<CpuCluster> getCpuClusters()
+{
+    struct IndexedCluster
+    {
+        int index;
+        CpuCluster cluster;
+    };
+
+    std::vector<IndexedCluster> indexed;
+    glob_t matches;
+    if (glob("/sys/devices/system/cpu/cpufreq/policy*", GLOB_ONLYDIR, nullptr, &matches) == 0)
+    {
+        for (size_t i = 0; i < matches.gl_pathc; i++)
+        {
+            const std::string dir = matches.gl_pathv[i];
+            const size_t slash = dir.find_last_of('/');
+            const std::string policy = slash == std::string::npos ? dir : dir.substr(slash + 1);
+
+            CpuCluster cluster;
+            cluster.policy = policy;
+            cluster.cpus = parseCpuList(readSysfs(dir + "/related_cpus"));
+            if (cluster.cpus.empty())
+                cluster.cpus = parseCpuList(readSysfs(dir + "/affected_cpus"));
+            if (cluster.cpus.empty())
+                cluster.cpus.push_back(policyIndex(policy));
+
+            cluster.availableFreqs = readFrequencyList(dir);
+            cluster.maxFreq = stripWhitespace(readSysfs(dir + "/scaling_max_freq"));
+            if (cluster.maxFreq.empty())
+                cluster.maxFreq = stripWhitespace(readSysfs(dir + "/cpuinfo_max_freq"));
+
+            indexed.push_back({ policyIndex(policy), cluster });
+        }
+    }
+    globfree(&matches);
+
+    // Fallback for kernels without /sys/devices/system/cpu/cpufreq/policy*.
+    if (indexed.empty() && !stripWhitespace(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies")).empty())
+    {
+        CpuCluster cluster;
+        cluster.policy = "";
+        const int total = getCpuCoreCount();
+        for (int i = 0; i < total; i++)
+            cluster.cpus.push_back(i);
+        if (cluster.cpus.empty())
+            cluster.cpus.push_back(0);
+        cluster.availableFreqs = readFrequencyList("/sys/devices/system/cpu/cpu0/cpufreq");
+        cluster.maxFreq = stripWhitespace(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"));
+        indexed.push_back({ 0, cluster });
+    }
+
+    std::sort(indexed.begin(), indexed.end(), [](const IndexedCluster& a, const IndexedCluster& b) {
+        return a.index < b.index;
+    });
+
+    std::vector<CpuCluster> clusters;
+    clusters.reserve(indexed.size());
+    for (auto& entry : indexed)
+        clusters.push_back(std::move(entry.cluster));
+    return clusters;
+}
+
+int getOnlineCpuCountForCluster(const CpuCluster& cluster)
+{
+    int count = 0;
+    for (int cpu : cluster.cpus)
+    {
+        if (isCpuOnline(cpu))
+            count++;
+    }
+    return count;
+}
+
+void setCpuClusterMaxFreq(const std::string& policy, const std::string& freq)
+{
+    if (freq.empty())
+        return;
+
+    if (!policy.empty())
+    {
+        if (policy.compare(0, 6, "policy") != 0)
+            return;
+        for (size_t i = 6; i < policy.size(); i++)
+        {
+            if (!std::isdigit((unsigned char)policy[i]))
+                return;
+        }
+        ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpufreq/" + policy + "/scaling_max_freq >/dev/null 2>&1");
+        return;
+    }
+
+    for (const auto& cluster : getCpuClusters())
+    {
+        if (cluster.policy != policy)
+            continue;
+        for (int cpu : cluster.cpus)
+            ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_max_freq >/dev/null 2>&1");
+        return;
+    }
+    ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq >/dev/null 2>&1");
+}
+
+void setCpuClusterCores(const std::string& policy, int count)
+{
+    for (const auto& cluster : getCpuClusters())
+    {
+        if (cluster.policy != policy)
+            continue;
+
+        const int total = (int)cluster.cpus.size();
+        if (total <= 1)
+            return;
+        count = std::max(1, std::min(count, total));
+
+        // Enable first so a cluster never ends up without an online CPU.
+        for (int i = 0; i < total; i++)
+        {
+            const int cpu = cluster.cpus[i];
+            const int state = i < count ? 1 : 0;
+            if (cpu == 0 && state == 0)
+                continue;
+            ArkOSUtil::executeCommand("echo " + std::to_string(state) + " | sudo tee " + cpuOnlinePath(cpu) + " >/dev/null 2>&1");
+        }
+        return;
+    }
+}
+
 std::string getCpuGovernor()
 {
-    std::string result = ArkOSUtil::executeCommand("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null");
-    // Remove all whitespace including newlines
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    return result;
+    const auto clusters = getCpuClusters();
+    if (!clusters.empty() && !clusters.front().policy.empty())
+        return stripWhitespace(readSysfs("/sys/devices/system/cpu/cpufreq/" + clusters.front().policy + "/scaling_governor"));
+    return stripWhitespace(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
 }
 
 void setCpuGovernor(const std::string& governor)
 {
-    int cores = getCpuCoreCount();
-    for (int i = 0; i < cores; i++) {
-        ArkOSUtil::executeCommand("echo " + governor + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/scaling_governor >/dev/null 2>&1");
+    if (governor.empty())
+        return;
+
+    const auto clusters = getCpuClusters();
+    for (const auto& cluster : clusters)
+    {
+        if (!cluster.policy.empty())
+            ArkOSUtil::executeCommand("echo " + governor + " | sudo tee /sys/devices/system/cpu/cpufreq/" + cluster.policy + "/scaling_governor >/dev/null 2>&1");
+        else
+        {
+            for (int cpu : cluster.cpus)
+                ArkOSUtil::executeCommand("echo " + governor + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_governor >/dev/null 2>&1");
+        }
     }
 }
 
 std::string getCpuMaxFreq()
 {
-    std::string result = ArkOSUtil::executeCommand("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null");
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    return result;
+    const auto clusters = getCpuClusters();
+    if (!clusters.empty())
+        return clusters.front().maxFreq;
+    return stripWhitespace(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq"));
 }
 
 void setCpuMaxFreq(const std::string& freq)
 {
-    int cores = getCpuCoreCount();
-    for (int i = 0; i < cores; i++) {
-        ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(i) + "/cpufreq/scaling_max_freq >/dev/null 2>&1");
+    const auto clusters = getCpuClusters();
+    if (clusters.empty())
+    {
+        ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq >/dev/null 2>&1");
+        return;
+    }
+
+    for (const auto& cluster : clusters)
+    {
+        if (cluster.availableFreqs.empty() ||
+            std::find(cluster.availableFreqs.begin(), cluster.availableFreqs.end(), freq) != cluster.availableFreqs.end())
+            setCpuClusterMaxFreq(cluster.policy, freq);
     }
 }
 
 std::vector<std::string> getCpuAvailableFreqs()
 {
-    std::string result = ArkOSUtil::executeCommand("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies 2>/dev/null");
-    std::vector<std::string> freqs;
-    std::istringstream stream(result);
-    std::string freq;
-    while (stream >> freq) {
-        freq.erase(std::remove_if(freq.begin(), freq.end(), ::isspace), freq.end());
-        if (!freq.empty()) freqs.push_back(freq);
-    }
-    return freqs;
+    const auto clusters = getCpuClusters();
+    if (!clusters.empty())
+        return clusters.front().availableFreqs;
+    return splitTokens(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies"));
 }
 
 std::vector<std::string> getAvailableGovernors()
 {
-    std::string result = ArkOSUtil::executeCommand("cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors 2>/dev/null");
-    std::vector<std::string> governors;
-    std::istringstream stream(result);
-    std::string gov;
-    while (stream >> gov) {
-        gov.erase(std::remove_if(gov.begin(), gov.end(), ::isspace), gov.end());
-        if (!gov.empty()) governors.push_back(gov);
-    }
-    return governors;
+    const auto clusters = getCpuClusters();
+    if (!clusters.empty() && !clusters.front().policy.empty())
+        return splitTokens(readSysfs("/sys/devices/system/cpu/cpufreq/" + clusters.front().policy + "/scaling_available_governors"));
+    return splitTokens(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors"));
 }
 
 void setCpuCores(int count)
 {
     int totalCores = getCpuCoreCount();
     // Enable all cores first
-    for (int i = 0; i < totalCores; i++) {
+    for (int i = 0; i < totalCores; i++)
+    {
         ArkOSUtil::executeCommand("echo 1 | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(i) + "/online >/dev/null 2>&1");
     }
     // Disable cores beyond count (keep cpu0 always on)
-    for (int i = count; i < totalCores; i++) {
+    for (int i = count; i < totalCores; i++)
+    {
         ArkOSUtil::executeCommand("echo 0 | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(i) + "/online >/dev/null 2>&1");
     }
 }

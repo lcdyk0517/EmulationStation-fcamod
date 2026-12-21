@@ -1232,7 +1232,7 @@ msgstr "max 640x480"
 msgid "MAIN MENU"
 msgstr "HUVUDMENY"
 
-msgid "dArkOS3562 SETTINGS"
+msgid "dArsOS SETTINGS"
 msgstr ""
 
 msgid "KODI MEDIA CENTER"
@@ -1521,13 +1521,6 @@ msgstr ""
 msgid "CONTROL EMULATIONSTATION WITH FIRST JOYSTICK ONLY"
 msgstr "STYR EMULERINGSSTATION MED ENDAST FÖRSTA JOYSTICKEN"
 
-msgid "RIGHT ANALOG STICK CHANGES VOLUME"
-msgstr "HÖGER ANALOGSPAK ÄNDRAR VOLYMEN"
-
-msgid "Move the right stick up/down to raise or lower the audio volume."
-msgstr ""
-"Flytta den högra spaken uppåt eller nedåt för att höja eller sänka volymen."
-
 msgid "ENABLE PS3 CONTROLLER SUPPORT"
 msgstr "AKTIVERA STÖD FÖR PS3-KONTROLLER"
 
@@ -1589,6 +1582,9 @@ msgstr "OPTIMERA ANVÄNDNINGEN AV VIDEO-VRAM"
 
 msgid "USE FILESYSTEM CACHE"
 msgstr "ANVÄND FILSYSTEMSCACHEN"
+
+msgid "Scan Ports folder on boot"
+msgstr ""
 
 msgid "REBOOT REQUIRED TO APPLY THE NEW CONFIGURATION"
 msgstr "OMSTART KRÄVS FÖR ATT TILLÄMPA DEN NYA KONFIGURATIONEN"
@@ -1664,6 +1660,9 @@ msgstr "VÄLJ DIN TIDSZON"
 
 msgid "TIME ZONE"
 msgstr "TIDSZON"
+
+msgid "TIMEZONE"
+msgstr ""
 
 msgid "SHOW CLOCK IN 12-HOUR FORMAT"
 msgstr "VISA KLOCKAN I 12-TIMMARSFORMAT"
@@ -2494,57 +2493,6 @@ msgid "GPU MAX FREQ"
 msgstr ""
 
 msgid "DMC MAX FREQ"
-msgstr ""
-
-msgid "LOADER MANAGEMENT"
-msgstr ""
-
-msgid "unknown"
-msgstr ""
-
-msgid "EMMC LOADER"
-msgstr ""
-
-msgid "TF LOADER"
-msgstr ""
-
-msgid "UPDATE EMMC LOADER (920)"
-msgstr ""
-
-msgid "Back up the current eMMC loader before writing?"
-msgstr ""
-
-msgid "BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC? A power loss during the write "
-"may brick the device."
-msgstr ""
-
-msgid "YES, WRITE"
-msgstr ""
-
-msgid "Done."
-msgstr ""
-
-msgid "NO BACKUP"
-msgstr ""
-
-msgid ""
-"Confirm writing the selected loader to eMMC WITHOUT backup? A power loss "
-"during the write may brick the device."
-msgstr ""
-
-msgid "RESTORE EMMC LOADER"
-msgstr ""
-
-msgid ""
-"Restore the eMMC loader from this backup? The current loader is backed up "
-"first. A power loss during the write may brick the device."
-msgstr ""
-
-msgid "YES, RESTORE"
 msgstr ""
 
 msgid "JOYSTICK SETTINGS"
@@ -4999,6 +4947,14 @@ msgstr ""
 #, c-format
 msgid "%s IS NOT ANSWERING"
 msgstr ""
+
+#~ msgid "RIGHT ANALOG STICK CHANGES VOLUME"
+#~ msgstr "HÖGER ANALOGSPAK ÄNDRAR VOLYMEN"
+
+#~ msgid "Move the right stick up/down to raise or lower the audio volume."
+#~ msgstr ""
+#~ "Flytta den högra spaken uppåt eller nedåt för att höja eller sänka "
+#~ "volymen."
 
 #~ msgid "START NEW GAME"
 #~ msgstr "STARTA NYTT SPEL"

@@ -1,22 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2a1744"/>
-      <stop offset="0.65" stop-color="#1a0f2e"/>
-      <stop offset="1" stop-color="#10091f"/>
+      <stop offset="0" stop-color="#2d2436"/>
+      <stop offset="0.65" stop-color="#211a2d"/>
+      <stop offset="1" stop-color="#17131f"/>
     </linearGradient>
     <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#fff6ff"/>
       <stop offset="0.55" stop-color="#f3d9ff"/>
-      <stop offset="1" stop-color="#b57bff"/>
+      <stop offset="1" stop-color="#f4a7c4"/>
     </linearGradient>
     <radialGradient id="moon" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0" stop-color="#fff6d8" stop-opacity="0.95"/>
       <stop offset="0.55" stop-color="#f6d7ff" stop-opacity="0.65"/>
-      <stop offset="1" stop-color="#b57bff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#f4a7c4" stop-opacity="0"/>
     </radialGradient>
     <g id="petal">
-      <path d="M0 -34 C22 -38 34 -18 28 2 C24 18 8 30 0 36 C-8 30 -24 18 -28 2 C-34 -18 -22 -38 0 -34 Z" fill="#ffd6f4" opacity="0.9"/>
+      <path d="M0 -34 C22 -38 34 -18 28 2 C24 18 8 30 0 36 C-8 30 -24 18 -28 2 C-34 -18 -22 -38 0 -34 Z" fill="#ffd9e6" opacity="0.9"/>
     </g>
     <g id="blossom">
       <use href="#petal" transform="rotate(0)"/>
@@ -24,7 +24,7 @@
       <use href="#petal" transform="rotate(144)"/>
       <use href="#petal" transform="rotate(216)"/>
       <use href="#petal" transform="rotate(288)"/>
-      <circle r="14" fill="#b57bff"/>
+      <circle r="14" fill="#f4a7c4"/>
     </g>
   </defs>
   <rect width="1920" height="1080" fill="url(#bg)"/>
@@ -41,13 +41,13 @@
     <use href="#blossom" transform="translate(1420 640) scale(0.65)"/>
     <use href="#blossom" transform="translate(320 680) scale(0.8)"/>
   </g>
-  <g fill="#ffd6f4" opacity="0.8">
+  <g fill="#ffd9e6" opacity="0.8">
     <circle cx="980" cy="210" r="5"/><circle cx="1130" cy="330" r="4"/>
     <circle cx="760" cy="170" r="4"/><circle cx="1720" cy="200" r="5"/>
     <circle cx="450" cy="480" r="4"/><circle cx="620" cy="620" r="4"/>
   </g>
-  <text x="118" y="850" font-family="Noto Serif CJK SC, DejaVu Serif, serif" font-weight="700" font-size="156" fill="url(#title)" stroke="#501f80" stroke-width="4" paint-order="stroke">dArkOS 3562</text>
-  <rect x="122" y="892" width="760" height="4" fill="#ff8fd8"/>
+  <text x="118" y="850" font-family="Noto Serif CJK SC, DejaVu Serif, serif" font-weight="700" font-size="156" fill="url(#title)" stroke="#501f80" stroke-width="4" paint-order="stroke">dArsOS</text>
+  <rect x="122" y="892" width="760" height="4" fill="#ffb3cf"/>
   <rect x="122" y="896" width="420" height="2" fill="#6ee7f9"/>
   <text x="122" y="980" font-family="Noto Serif CJK SC, DejaVu Serif, serif" font-weight="600" font-size="54" fill="#ffe8fb">HANDHELD EDITION</text>
 </svg>

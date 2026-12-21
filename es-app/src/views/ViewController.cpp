@@ -1021,21 +1021,6 @@ bool ViewController::input(InputConfig* config, Input input)
 		return true;
 	}
 
-	if (Settings::getInstance()->getBool("RightStickVolume"))
-	{
-		if (config->isMappedTo("joystick2up", input) && input.value != 0)
-		{
-			changeVolume(5);
-			return true;
-		}
-
-		if (config->isMappedTo("joystick2up", input, true) && input.value != 0)
-		{
-			changeVolume(-5);
-			return true;
-		}
-	}
-
 //	if(UIModeController::getInstance()->listen(config, input))	// check if UI mode has changed due to passphrase completion
 //		return true;
 

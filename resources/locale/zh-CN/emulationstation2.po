@@ -1216,8 +1216,8 @@ msgstr "自动"
 msgid "basic"
 msgstr "基本"
 
-msgid "dArkOS3562 SETTINGS"
-msgstr "dArkOS 3562 设置"
+msgid "dArsOS SETTINGS"
+msgstr "dArsOS 设置"
 
 msgid "detailed"
 msgstr "详细"

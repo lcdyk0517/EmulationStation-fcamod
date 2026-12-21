@@ -62,7 +62,6 @@ private:
         void openGlobalHotkeys();
         void openInputControl();
         void openPerformanceSettingsGlobal();
-        void openLoaderManagement();
         void openZramSettings();
         void openSdCardSettings();
         void doSdCardSwitch(SdCardControl::RomsMode mode);

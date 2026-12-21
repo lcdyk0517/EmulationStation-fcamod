@@ -8,8 +8,20 @@
 namespace HardwareInfo
 {
     // CPU
+    struct CpuCluster
+    {
+        std::string policy;                  // cpufreq policy name, e.g. "policy0"
+        std::vector<int> cpus;               // logical CPUs in this cluster
+        std::string maxFreq;                 // current scaling_max_freq (kHz)
+        std::vector<std::string> availableFreqs;
+    };
+
     int getCpuCoreCount();
     int getOnlineCpuCount();
+    std::vector<CpuCluster> getCpuClusters();
+    int getOnlineCpuCountForCluster(const CpuCluster& cluster);
+    void setCpuClusterMaxFreq(const std::string& policy, const std::string& freq);
+    void setCpuClusterCores(const std::string& policy, int count);
     std::string getCpuGovernor();
     void setCpuGovernor(const std::string& governor);
     std::string getCpuMaxFreq();
