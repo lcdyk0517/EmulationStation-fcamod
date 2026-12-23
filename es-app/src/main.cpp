@@ -33,6 +33,7 @@
 #include "LocaleES.h"
 #include <SystemConf.h>
 #include "guis/arkos4clone/SdCardControl.h"
+#include "guis/arkos4clone/HardwareInfo.h"
 #include "guis/GuiJoystickCalibration.h"
 #include "ApiSystem.h"
 #include "AudioManager.h"
@@ -578,6 +579,23 @@ int main(int argc, char* argv[])
 	threadPool->queueWorkItem([] { MameNames::init(); });
 	threadPool->queueWorkItem([] { Genres::init(); });
 	threadPool->queueWorkItem([] { HttpReq::resetCookies(); });
+
+	// Snapshot settings on the UI thread. Run any privileged writes alongside
+	// startup work and join them before the frontend becomes interactive.
+	auto restoreGovernor = [threadPool](const std::string& device) {
+		const auto control = HardwareInfo::getGovernorControl(device);
+		const auto value = Settings::getInstance()->getString(control.key);
+		if (value.empty() || value == control.current)
+			return;
+		threadPool->queueWorkItem([control, value] {
+			if (!control.apply(value))
+				LOG(LogWarning) << "Unable to restore " << control.key;
+		});
+	};
+	for (const auto& cluster : HardwareInfo::getCpuClusters())
+		restoreGovernor(cluster.policy);
+	restoreGovernor("gpu");
+	restoreGovernor("dmc");
 	threadPool->start();
 
 	// dArkOS 3562 startup hooks
@@ -598,7 +616,8 @@ int main(int argc, char* argv[])
 			const std::string name(label);
 			// 0 也必须回写: 否则驱动回到 DT 默认阈值 (ngp45ht 是 20), 灯会自己亮
 			const std::string thresholdKey = "PowerLed." + name + ".threshold";
-			if (Settings::getInstance()->hasInt(thresholdKey))
+			if (Settings::getInstance()->hasInt(thresholdKey) &&
+				Utils::FileSystem::exists("/sys/class/leds/" + name + "/battery_threshold"))
 			{
 				const int threshold = Settings::getInstance()->getInt(thresholdKey);
 				const std::string cmd = "sudo -n sh -c 'echo " + std::to_string(threshold) +
@@ -607,6 +626,7 @@ int main(int argc, char* argv[])
 			}
 
 			// 开/关都要回写: 关闭时自动模式可能把灯留在点亮状态
+			if (Utils::FileSystem::exists("/sys/devices/platform/power-leds/gpio"))
 			{
 				const bool ledOn = Settings::getInstance()->getBool("PowerLed." + name + ".on");
 				const std::string cmd = "sudo -n sh -c 'echo \"" + name +

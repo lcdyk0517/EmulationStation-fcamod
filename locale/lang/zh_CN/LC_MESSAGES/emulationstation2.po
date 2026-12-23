@@ -1122,6 +1122,30 @@ msgstr ""
 msgid "INPUT"
 msgstr "输入"
 
+msgid "performance"
+msgstr "高性能"
+
+msgid "powersave"
+msgstr "省电"
+
+msgid "ondemand"
+msgstr "按需提速"
+
+msgid "schedutil"
+msgstr "根据任务负载调频"
+
+msgid "conservative"
+msgstr "渐进调频"
+
+msgid "userspace"
+msgstr "由应用控制"
+
+msgid "simple_ondemand"
+msgstr "按负载调频"
+
+msgid "sunxi_actmon"
+msgstr "按内存带宽调频"
+
 msgid "fade"
 msgstr "淡出"
 
@@ -2450,14 +2474,26 @@ msgstr ""
 msgid "ZRAM AUTO START"
 msgstr ""
 
+msgid "COULD NOT CHANGE GOVERNOR"
+msgstr "无法切换调频策略"
+
+msgid "CPU GOVERNOR"
+msgstr "CPU 调频策略"
+
 msgid "CPU MAX FREQ"
 msgstr ""
 
 msgid "CPU CORES"
 msgstr ""
 
+msgid "GPU GOVERNOR"
+msgstr "GPU 调频策略"
+
 msgid "GPU MAX FREQ"
 msgstr ""
+
+msgid "DMC GOVERNOR"
+msgstr "DMC 调频策略"
 
 msgid "DMC MAX FREQ"
 msgstr ""

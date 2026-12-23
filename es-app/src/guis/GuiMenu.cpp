@@ -108,6 +108,16 @@ int runSystemCommand(const std::string& cmd, const std::string&, Window*)
 }
 }
 
+// Governor names are supplied by the kernel at runtime.
+#define fake_gettext_governor_performance _("performance")
+#define fake_gettext_governor_powersave _("powersave")
+#define fake_gettext_governor_ondemand _("ondemand")
+#define fake_gettext_governor_schedutil _("schedutil")
+#define fake_gettext_governor_conservative _("conservative")
+#define fake_gettext_governor_userspace _("userspace")
+#define fake_gettext_governor_simple_ondemand _("simple_ondemand")
+#define fake_gettext_governor_sunxi_actmon _("sunxi_actmon")
+
 #define fake_gettext_fade _("fade")
 #define fake_gettext_fastfade _("fast fade")
 #define fake_gettext_slide _("slide")
@@ -5183,6 +5193,29 @@ void GuiMenu::openPerformanceSettingsGlobal()
 		return range;
 	};
 
+	auto addGovernor = [this, s](const std::string& label, const std::string& device) {
+		const auto control = HardwareInfo::getGovernorControl(device);
+		if (control.current.empty() || control.choices.empty())
+			return;
+
+		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
+		for (const auto& name : control.choices)
+			list->add(_(name), name, name == control.current);
+		if (!list->hasSelection())
+			return;
+
+		list->setSelectedChangedCallback([this, control](const std::string& value) {
+			if (!control.apply(value))
+			{
+				mWindow->pushGui(new GuiMsgBox(mWindow, _("COULD NOT CHANGE GOVERNOR")));
+				return;
+			}
+			if (Settings::getInstance()->setString(control.key, value))
+				Settings::getInstance()->saveFile();
+		});
+		s->addWithLabel(label, list);
+	};
+
 	const auto clusters = HardwareInfo::getCpuClusters();
 
 	// CPU 最高频率: A527 有 big/little 两个 cpufreq policy, 各自独立设置
@@ -5190,10 +5223,11 @@ void GuiMenu::openPerformanceSettingsGlobal()
 	{
 		for (const auto& cluster : clusters)
 		{
+			const std::string range = clusters.size() > 1 ? cpuRange(cluster.cpus) : "";
+			addGovernor(std::string(_("CPU GOVERNOR")) + (range.empty() ? "" : " (CPU " + range + ")"), cluster.policy);
 			if (cluster.availableFreqs.empty())
 				continue;
 
-			const std::string range = clusters.size() > 1 ? cpuRange(cluster.cpus) : "";
 			const std::string label = range.empty()
 				? std::string(_("CPU MAX FREQ"))
 				: std::string(_("CPU MAX FREQ")) + " (CPU " + range + ")";
@@ -5299,6 +5333,7 @@ void GuiMenu::openPerformanceSettingsGlobal()
 	// GPU 最高频率
 	if (HardwareInfo::hasGpuFreqControl())
 	{
+		addGovernor(_("GPU GOVERNOR"), "gpu");
 		auto gpuFreqs = HardwareInfo::getGpuAvailableFreqs();
 		if (!gpuFreqs.empty())
 		{
@@ -5326,6 +5361,7 @@ void GuiMenu::openPerformanceSettingsGlobal()
 	// DMC 最高频率
 	if (HardwareInfo::hasDmcFreqControl())
 	{
+		addGovernor(_("DMC GOVERNOR"), "dmc");
 		auto dmcFreqs = HardwareInfo::getDmcAvailableFreqs();
 		if (!dmcFreqs.empty())
 		{

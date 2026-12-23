@@ -22,13 +22,22 @@ namespace HardwareInfo
     int getOnlineCpuCountForCluster(const CpuCluster& cluster);
     void setCpuClusterMaxFreq(const std::string& policy, const std::string& freq);
     void setCpuClusterCores(const std::string& policy, int count);
-    std::string getCpuGovernor();
-    void setCpuGovernor(const std::string& governor);
     std::string getCpuMaxFreq();
     void setCpuMaxFreq(const std::string& freq);
     std::vector<std::string> getCpuAvailableFreqs();
-    std::vector<std::string> getAvailableGovernors();
     void setCpuCores(int count);
+
+    // One control per cpufreq policy or devfreq device.
+    struct GovernorControl
+    {
+        std::string key;
+        std::string node;
+        std::string current;
+        std::vector<std::string> choices;
+        bool apply(const std::string& value) const;
+    };
+
+    GovernorControl getGovernorControl(const std::string& device);
 
     // GPU
     bool hasGpuFreqControl();

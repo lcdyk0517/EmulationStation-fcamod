@@ -264,32 +264,6 @@ void setCpuClusterCores(const std::string& policy, int count)
     }
 }
 
-std::string getCpuGovernor()
-{
-    const auto clusters = getCpuClusters();
-    if (!clusters.empty() && !clusters.front().policy.empty())
-        return stripWhitespace(readSysfs("/sys/devices/system/cpu/cpufreq/" + clusters.front().policy + "/scaling_governor"));
-    return stripWhitespace(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
-}
-
-void setCpuGovernor(const std::string& governor)
-{
-    if (governor.empty())
-        return;
-
-    const auto clusters = getCpuClusters();
-    for (const auto& cluster : clusters)
-    {
-        if (!cluster.policy.empty())
-            ArkOSUtil::executeCommand("echo " + governor + " | sudo tee /sys/devices/system/cpu/cpufreq/" + cluster.policy + "/scaling_governor >/dev/null 2>&1");
-        else
-        {
-            for (int cpu : cluster.cpus)
-                ArkOSUtil::executeCommand("echo " + governor + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_governor >/dev/null 2>&1");
-        }
-    }
-}
-
 std::string getCpuMaxFreq()
 {
     const auto clusters = getCpuClusters();
@@ -323,14 +297,6 @@ std::vector<std::string> getCpuAvailableFreqs()
     return splitTokens(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies"));
 }
 
-std::vector<std::string> getAvailableGovernors()
-{
-    const auto clusters = getCpuClusters();
-    if (!clusters.empty() && !clusters.front().policy.empty())
-        return splitTokens(readSysfs("/sys/devices/system/cpu/cpufreq/" + clusters.front().policy + "/scaling_available_governors"));
-    return splitTokens(readSysfs("/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors"));
-}
-
 void setCpuCores(int count)
 {
     int totalCores = getCpuCoreCount();
@@ -346,91 +312,113 @@ void setCpuCores(int count)
     }
 }
 
-bool hasGpuFreqControl()
+static std::string devfreqPath(const char* pattern)
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*gpu* 2>/dev/null | head -1");
-    return !Utils::String::trim(result).empty();
+    glob_t matches = {};
+    std::string path;
+    if (glob(pattern, GLOB_ONLYDIR, nullptr, &matches) == 0 && matches.gl_pathc)
+        path = std::string(matches.gl_pathv[0]) + "/";
+    globfree(&matches);
+    return path;
 }
 
 std::string getGpuDevPath()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*gpu* 2>/dev/null | head -1");
-    // executeCommand() 不剥换行, 直接拼路径会变成 "...gpu\n/available_frequencies"
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    if (result.empty())
-        return "";
-    return result + "/";
-}
-
-std::string getGpuMaxFreq()
-{
-    std::string gpuPath = getGpuDevPath();
-    if (gpuPath.empty()) return "";
-    std::string result = ArkOSUtil::executeCommand("cat " + gpuPath + "max_freq 2>/dev/null");
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    return result;
-}
-
-void setGpuMaxFreq(const std::string& freq)
-{
-    std::string gpuPath = getGpuDevPath();
-    if (gpuPath.empty()) return;
-    ArkOSUtil::executeCommand("echo " + freq + " | sudo tee " + gpuPath + "max_freq >/dev/null 2>&1");
-}
-
-std::vector<std::string> getGpuAvailableFreqs()
-{
-    std::string gpuPath = getGpuDevPath();
-    if (gpuPath.empty()) return {};
-    std::string result = ArkOSUtil::executeCommand("cat " + gpuPath + "available_frequencies 2>/dev/null");
-    std::vector<std::string> freqs;
-    std::istringstream stream(result);
-    std::string freq;
-    while (stream >> freq) {
-        freq.erase(std::remove_if(freq.begin(), freq.end(), ::isspace), freq.end());
-        if (!freq.empty()) freqs.push_back(freq);
-    }
-    return freqs;
+    return devfreqPath("/sys/class/devfreq/*gpu*");
 }
 
 static std::string dmcDevPath()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*dmc* 2>/dev/null | head -1");
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    if (result.empty())
-        return "";
-    return result + "/";
+    return devfreqPath("/sys/class/devfreq/*dmc*");
+}
+
+GovernorControl getGovernorControl(const std::string& device)
+{
+    GovernorControl control;
+    control.key = "Governor." + (device.empty() ? "cpu" : device);
+    std::string prefix;
+    if (device == "gpu" || device == "dmc")
+        prefix = device == "gpu" ? getGpuDevPath() : dmcDevPath();
+    else if (device.empty())
+        prefix = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_";
+    else if (device.compare(0, 6, "policy") == 0 && device.size() > 6 &&
+             device.find_first_not_of("0123456789", 6) == std::string::npos)
+        prefix = "/sys/devices/system/cpu/cpufreq/" + device + "/scaling_";
+    if (prefix.empty())
+        return control;
+
+    control.node = prefix + "governor";
+    control.current = stripWhitespace(readSysfs(control.node));
+    control.choices = splitTokens(readSysfs(prefix + "available_governors"));
+    // devfreq advertises all registered governors. sunxi_actmon requires DMC private data.
+    if (device == "gpu")
+        control.choices.erase(std::remove(control.choices.begin(), control.choices.end(),
+                                          "sunxi_actmon"), control.choices.end());
+    return control;
+}
+
+bool GovernorControl::apply(const std::string& value) const
+{
+    if (value.empty() || std::find(choices.begin(), choices.end(), value) == choices.end())
+        return false;
+    if (stripWhitespace(readSysfs(node)) == value)
+        return true;
+
+    // Quote the sysfs node and the kernel-provided governor name as literal arguments.
+    if (node.empty() || node.find('\'') != std::string::npos || value.find('\'') != std::string::npos)
+        return false;
+    const std::string cmd = "echo '" + value + "' | sudo -n tee '" + node + "' >/dev/null";
+    return std::system(cmd.c_str()) == 0 && stripWhitespace(readSysfs(node)) == value;
+}
+
+bool hasGpuFreqControl()
+{
+    return !getGpuDevPath().empty();
+}
+
+std::string getGpuMaxFreq()
+{
+    const auto path = getGpuDevPath();
+    return path.empty() ? "" : stripWhitespace(readSysfs(path + "max_freq"));
+}
+
+void setGpuMaxFreq(const std::string& freq)
+{
+    const auto path = getGpuDevPath();
+    if (!path.empty() && !freq.empty() && freq.find_first_not_of("0123456789") == std::string::npos)
+        ArkOSUtil::executeCommand("echo " + freq + " | sudo -n tee " + path + "max_freq >/dev/null 2>&1");
+}
+
+std::vector<std::string> getGpuAvailableFreqs()
+{
+    const auto path = getGpuDevPath();
+    if (path.empty()) return {};
+    return splitTokens(readSysfs(path + "available_frequencies"));
 }
 
 bool hasDmcFreqControl()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*dmc* 2>/dev/null | head -1");
-    return !Utils::String::trim(result).empty();
+    return !dmcDevPath().empty();
 }
 
 std::string getDmcMaxFreq()
 {
-    std::string result = ArkOSUtil::executeCommand("cat " + dmcDevPath() + "max_freq 2>/dev/null");
-    result.erase(std::remove_if(result.begin(), result.end(), ::isspace), result.end());
-    return result;
+    const auto path = dmcDevPath();
+    return path.empty() ? "" : stripWhitespace(readSysfs(path + "max_freq"));
 }
 
 void setDmcMaxFreq(const std::string& freq)
 {
-    ArkOSUtil::executeCommand("echo " + freq + " | sudo tee " + dmcDevPath() + "max_freq >/dev/null 2>&1");
+    const auto path = dmcDevPath();
+    if (!path.empty() && !freq.empty() && freq.find_first_not_of("0123456789") == std::string::npos)
+        ArkOSUtil::executeCommand("echo " + freq + " | sudo -n tee " + path + "max_freq >/dev/null 2>&1");
 }
 
 std::vector<std::string> getDmcAvailableFreqs()
 {
-    std::string result = ArkOSUtil::executeCommand("cat " + dmcDevPath() + "available_frequencies 2>/dev/null");
-    std::vector<std::string> freqs;
-    std::istringstream stream(result);
-    std::string freq;
-    while (stream >> freq) {
-        freq.erase(std::remove_if(freq.begin(), freq.end(), ::isspace), freq.end());
-        if (!freq.empty()) freqs.push_back(freq);
-    }
-    return freqs;
+    const auto path = dmcDevPath();
+    if (path.empty()) return {};
+    return splitTokens(readSysfs(path + "available_frequencies"));
 }
 
 // A value from /etc/zram.conf, the settings zram-setup.sh applies at boot.
