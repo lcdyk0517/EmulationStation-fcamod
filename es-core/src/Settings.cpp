@@ -245,6 +245,9 @@ void Settings::setDefaults()
 	mStringMap["ThemeSet"] = "";
 	mStringMap["GlobalPerformanceGovernor"] = "performance";
 	mBoolMap["BrightnessPopup"] = true;
+	mIntMap["BacklightDimSeconds"] = 30;
+	mIntMap["BacklightOffSeconds"] = 60;
+	mIntMap["AutoSuspendMinutes"] = 5;
 	mBoolMap["EnableKodi"] = true;
 	mStringMap["ScreenSaverBehavior"] = "dim";
 	mStringMap["GamelistViewStyle"] = "automatic";

@@ -9505,3 +9505,21 @@ msgstr ""
 #~ msgctxt "game_options"
 #~ msgid "Joystick"
 #~ msgstr "摇杆"
+
+msgid "WHEN IDLE IN EMULATIONSTATION"
+msgstr "ES 界面无操作时"
+
+msgid "DIM BACKLIGHT AFTER"
+msgstr "调暗背光"
+
+msgid "TURN OFF BACKLIGHT AFTER"
+msgstr "关闭背光"
+
+msgid "SUSPEND ON BATTERY AFTER"
+msgstr "电池供电时自动休眠"
+
+msgid "SECONDS"
+msgstr "秒"
+
+msgid "MINUTES"
+msgstr "分钟"

@@ -1,3 +1,4 @@
+#include "IdleDisplay.h"
 #include "Window.h"
 
 #include "components/HelpComponent.h"
@@ -115,6 +116,7 @@ GuiComponent* Window::peekGui()
 
 bool Window::init(bool initRenderer, bool initInputManager)
 {
+	IdleDisplay::reset();
 	LOG(LogInfo) << "Window::init";
 
 	if (initRenderer)
@@ -193,6 +195,7 @@ void Window::reactivateGui()
 
 void Window::deinit(bool deinitRenderer)
 {
+	IdleDisplay::reset();
 	resetMenuBackgroundShader();
 
 	for (auto extra : mScreenExtras)
@@ -220,6 +223,12 @@ void Window::textInput(const char* text)
 
 void Window::input(InputConfig* config, Input input)
 {
+	if (IdleDisplay::consumeWake(input))
+	{
+		cancelScreenSaver();
+		return;
+	}
+
 	if (config == nullptr)
 		return;
 	

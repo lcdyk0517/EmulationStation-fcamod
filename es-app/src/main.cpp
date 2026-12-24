@@ -1,5 +1,6 @@
 //EmulationStation, a graphical front-end for ROM browsing. Created by Alec "Aloshi" Lofquist.
 //http://www.aloshi.com
+#include "IdleDisplay.h"
 #include "romm/RommSync.h"
 #include "romm/RommSaves.h"
 #include "romm/RommPlaySessions.h"
@@ -584,7 +585,14 @@ int main(int argc, char* argv[])
 	// startup work and join them before the frontend becomes interactive.
 	auto restoreGovernor = [threadPool](const std::string& device) {
 		const auto control = HardwareInfo::getGovernorControl(device);
-		const auto value = Settings::getInstance()->getString(control.key);
+		auto value = Settings::getInstance()->getString(control.key);
+		if (value.empty() && IdleDisplay::available())
+		{
+			const std::string preferred = device == "dmc" ? "sunxi_actmon" :
+				device == "gpu" ? "simple_ondemand" : "schedutil";
+			if (std::find(control.choices.begin(), control.choices.end(), preferred) != control.choices.end())
+				value = preferred;
+		}
 		if (value.empty() || value == control.current)
 			return;
 		threadPool->queueWorkItem([control, value] {
@@ -796,6 +804,7 @@ int main(int argc, char* argv[])
 
 	int lastTime = SDL_GetTicks();
 	int ps_time = SDL_GetTicks();
+	IdleDisplay::init();
 
 	bool running = true;
 
@@ -817,10 +826,12 @@ int main(int argc, char* argv[])
 
 		int eventResult;
 
-		if (screenSaverWait)
-			eventResult = SDL_WaitEventTimeout(&event, screenSaverTimeout);
+		if (IdleDisplay::blanked())
+			eventResult = SDL_WaitEventTimeout(&event, 500);
+		else if (screenSaverWait)
+			eventResult = SDL_WaitEventTimeout(&event, IdleDisplay::waitTimeout(screenSaverTimeout));
 		else if (ps_standby)
-			eventResult = SDL_WaitEventTimeout(&event, PowerSaver::getTimeout());
+			eventResult = SDL_WaitEventTimeout(&event, IdleDisplay::waitTimeout(PowerSaver::getTimeout()));
 		else
 			eventResult = SDL_PollEvent(&event);
 
@@ -920,6 +931,7 @@ int main(int argc, char* argv[])
 		  //	ps_time = SDL_GetTicks();
 		}
 
+		IdleDisplay::update(window, !ThreadedScraper::isRunning() && !ThreadedHasher::isRunning());
 		if (window.isSleeping())
 		{
 			lastTime = SDL_GetTicks();
@@ -936,6 +948,8 @@ int main(int argc, char* argv[])
 			deltaTime = 1000;
 
 		TRYCATCH("Window.update" ,window.update(deltaTime))	
+		if (IdleDisplay::blanked())
+			continue;
 		TRYCATCH("Window.render", window.render())
 
 		int fpsLimit = Settings::FpsLimit();
@@ -962,6 +976,7 @@ int main(int argc, char* argv[])
 	Romm::RommPlaySessions::stop();
 	Romm::stopOnDemand();
 	ThreadedHasher::stop();
+	IdleDisplay::reset();
 	ThreadedScraper::stop();
 
 	ApiSystem::getInstance()->deinit();

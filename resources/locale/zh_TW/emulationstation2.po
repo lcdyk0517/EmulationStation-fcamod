@@ -1227,7 +1227,7 @@ msgid "MAIN MENU"
 msgstr "主選單"
 
 msgid "dArsOS SETTINGS"
-msgstr ""
+msgstr "dArsOS 設定"
 
 msgid "KODI MEDIA CENTER"
 msgstr "KODI 多媒體中心"
@@ -2690,10 +2690,10 @@ msgid "SWITCH TO INTERNAL PANEL AND REBOOT?"
 msgstr ""
 
 msgid "DISPLAY"
-msgstr ""
+msgstr "顯示"
 
 msgid "SHOW OVERLAY WHEN BRIGHTNESS CHANGES"
-msgstr ""
+msgstr "亮度變更時顯示提示"
 
 msgid "COLOR TEMPERATURE"
 msgstr ""
@@ -5363,3 +5363,21 @@ msgstr ""
 
 #~ msgid "HAS MEDIAS"
 #~ msgstr "含有媒體"
+
+msgid "WHEN IDLE IN EMULATIONSTATION"
+msgstr "ES 介面閒置時"
+
+msgid "DIM BACKLIGHT AFTER"
+msgstr "調暗背光"
+
+msgid "TURN OFF BACKLIGHT AFTER"
+msgstr "關閉背光"
+
+msgid "SUSPEND ON BATTERY AFTER"
+msgstr "電池供電時自動休眠"
+
+msgid "SECONDS"
+msgstr "秒"
+
+msgid "MINUTES"
+msgstr "分鐘"

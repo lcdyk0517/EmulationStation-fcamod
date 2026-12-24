@@ -8,6 +8,7 @@
 #include "guis/GuiCollectionSystemsOptions.h"
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiGeneralScreensaverOptions.h"
+#include "IdleDisplay.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiScraperStart.h"
 #include "guis/GuiHashStart.h"
@@ -4657,7 +4658,7 @@ void GuiMenu::openDArkOSSettings()
 
 	s->addEntry(_("RETROARCH SAVE SETTINGS"), true, [this] { openRetroArchSaveSettings(); }, "iconSystem");
 
-	if (Utils::FileSystem::exists("/var/run/drmConn"))
+	if (IdleDisplay::available() || Utils::FileSystem::exists("/var/run/drmConn"))
 		s->addEntry(_("DISPLAY SETTINGS"), true, [this] { openDisplaySettings(); }, "iconBrightnessctl");
 	if (hwInfo.find("HDMI_SUPPORT=1") != std::string::npos &&
 	    Utils::FileSystem::exists("/usr/local/bin/display-mode"))
@@ -6047,6 +6048,34 @@ void GuiMenu::openDisplaySettings()
 					Settings::getInstance()->setBool("BrightnessPopup", brightnessPopup->getState());
 			}
 		);
+
+	if (IdleDisplay::available())
+	{
+		s->addGroup(_("WHEN IDLE IN EMULATIONSTATION"));
+		auto addTimeout = [this, s](const std::string& label, const std::string& key,
+			std::initializer_list<int> choices, const std::string& unit)
+		{
+			auto list = std::make_shared<OptionListComponent<int>>(mWindow, label, false);
+			const int current = Settings::getInstance()->getInt(key);
+			list->add(_("DISABLED"), 0, current == 0);
+			for (int value : choices)
+				list->add(std::to_string(value) + " " + unit, value, current == value);
+			if (!list->hasSelection())
+				list->add(std::to_string(current) + " " + unit, current, true);
+			s->addWithLabel(label, list);
+			s->addSaveFunc([list, key] { Settings::getInstance()->setInt(key, list->getSelected()); });
+		};
+		addTimeout(_("DIM BACKLIGHT AFTER"), "BacklightDimSeconds", { 10, 15, 30, 60, 120, 300 }, _("SECONDS"));
+		addTimeout(_("TURN OFF BACKLIGHT AFTER"), "BacklightOffSeconds", { 15, 30, 60, 120, 300, 600 }, _("SECONDS"));
+		addTimeout(_("SUSPEND ON BATTERY AFTER"), "AutoSuspendMinutes", { 1, 2, 3, 5, 10, 15, 30, 60 }, _("MINUTES"));
+
+		// The remaining controls require the Rockchip display stack.
+		if (!Utils::FileSystem::exists("/var/run/drmConn"))
+		{
+			mWindow->pushGui(s);
+			return;
+		}
+	}
 
 	// Gamma (gamma 工具, R/G/B 独立调整, 0.1 粗调 + 0.01 微调)
 	if (Utils::FileSystem::exists("/usr/local/bin/gamma"))

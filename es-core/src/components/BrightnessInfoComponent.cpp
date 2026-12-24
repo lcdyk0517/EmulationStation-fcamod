@@ -1,3 +1,4 @@
+#include "IdleDisplay.h"
 #include "BrightnessInfoComponent.h"
 #include "ThemeData.h"
 #include "PowerSaver.h"
@@ -108,7 +109,7 @@ void BrightnessInfoComponent::update(int deltaTime)
 	}
 
 	mCheckTime += deltaTime;
-	if (mCheckTime < CHECKBRIGHTNESSDELAY)
+	if (IdleDisplay::dimmed() || mCheckTime < CHECKBRIGHTNESSDELAY)
 		return;
 	mCheckTime = 0;
 
