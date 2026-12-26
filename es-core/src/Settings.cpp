@@ -332,8 +332,8 @@ void Settings::setDefaults()
 	#ifdef _RPI_
 		mStringMap["AudioDevice"] = "PCM";
 	#else
-		/* A527 codec: real volume control is DAC (ADC1 fallback is capture-only). */
-		mStringMap["AudioDevice"] = "DAC";
+		/* A133 codec playback control shared with the hardware volume keys. */
+		mStringMap["AudioDevice"] = "DAC digital volume";
 	#endif
 
 	mStringMap["AudioCard"] = "default";

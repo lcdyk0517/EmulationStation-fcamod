@@ -1015,6 +1015,13 @@ bool InputManager::loadFromSdlMapping(InputConfig* config, const std::string& ma
 		std::string key = tt.substr(0, pos);
 		std::string value = tt.substr(pos + 1);
 
+		// Keep the internal pad's dedicated MODE key separate from SELECT.
+		if (config->getDeviceName() == "darsos_gamepad" && key == "guide")
+		{
+			if (value == "b10")
+				config->mapInput("hotkey", Input(config->getDeviceId(), TYPE_BUTTON, 10, 1, true));
+			continue;
+		}
 		auto inputName = _sdlToEsMapping.find(key);
 		if (inputName == _sdlToEsMapping.cend())
 		{
