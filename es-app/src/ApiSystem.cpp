@@ -121,7 +121,7 @@ std::string ApiSystem::getFreeSpaceUserInfo()
 
 std::string ApiSystem::getFreeSpaceSystemInfo()
 {
-	return getFreeSpaceInfo("/boot");
+	return getFreeSpaceInfo("/");
 }
 
 std::string ApiSystem::getFreeSpaceInfo(const std::string mountpoint)

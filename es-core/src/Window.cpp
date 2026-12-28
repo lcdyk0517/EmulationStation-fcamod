@@ -1,4 +1,5 @@
 #include "IdleDisplay.h"
+#include "PanelSettings.h"
 #include "Window.h"
 
 #include "components/HelpComponent.h"
@@ -129,6 +130,11 @@ bool Window::init(bool initRenderer, bool initInputManager)
 	}
 	else 
 		Renderer::activateWindow();
+
+	// The DRM master can change across a game or a tool launch.
+	const auto panel = PanelSettings::read();
+	if (panel != PanelSettings::read(true) && !PanelSettings::apply(panel))
+		LOG(LogWarning) << "Could not restore panel color";
 
 	if (initInputManager)
 		InputManager::getInstance()->init();

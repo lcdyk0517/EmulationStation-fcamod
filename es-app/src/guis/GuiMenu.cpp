@@ -9,6 +9,7 @@
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiGeneralScreensaverOptions.h"
 #include "IdleDisplay.h"
+#include "PanelSettings.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiScraperStart.h"
 #include "guis/GuiHashStart.h"
@@ -225,10 +226,6 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 #endif
 
 		addEntry(_("SCRAPER").c_str(), true, [this] { openScraperSettings(); }, "iconScraper");
-
-		addEntry(_("OPTIONS").c_str(), true, [this] {
-			mWindow->pushGui(new GuiTools(mWindow));
-		}, "iconOptions");
 
 		addEntry(_("SYSTEM SETTINGS").c_str(), true, [this] { openSystemSettings(); }, "iconSystem");
 	}
@@ -4642,7 +4639,7 @@ void GuiMenu::openDArkOSSettings()
 
 	s->addEntry(_("WIFI"), true, [this] { openDArkOSWifiSettings(); }, "iconNetwork");
 
-	// 联机工具 (netplay): 本机 ZeroTier/大厅/LAN, 独立于 OPTIONS 菜单
+	// The launcher and its offline controls ship together.
 	s->addEntry(_("ONLINE TOOLS"), true, [this]
 	{
 		mWindow->pushGui(new GuiTools(mWindow, "/opt/online-tool/menu", _("ONLINE TOOLS")));
@@ -4658,7 +4655,7 @@ void GuiMenu::openDArkOSSettings()
 
 	s->addEntry(_("RETROARCH SAVE SETTINGS"), true, [this] { openRetroArchSaveSettings(); }, "iconSystem");
 
-	if (IdleDisplay::available() || Utils::FileSystem::exists("/var/run/drmConn"))
+	if (IdleDisplay::available() || DarsosColor::available())
 		s->addEntry(_("DISPLAY SETTINGS"), true, [this] { openDisplaySettings(); }, "iconBrightnessctl");
 	if (hwInfo.find("HDMI_SUPPORT=1") != std::string::npos &&
 	    Utils::FileSystem::exists("/usr/local/bin/display-mode"))
@@ -6069,231 +6066,54 @@ void GuiMenu::openDisplaySettings()
 		addTimeout(_("TURN OFF BACKLIGHT AFTER"), "BacklightOffSeconds", { 15, 30, 60, 120, 300, 600 }, _("SECONDS"));
 		addTimeout(_("SUSPEND ON BATTERY AFTER"), "AutoSuspendMinutes", { 1, 2, 3, 5, 10, 15, 30, 60 }, _("MINUTES"));
 
-		// The remaining controls require the Rockchip display stack.
-		if (!Utils::FileSystem::exists("/var/run/drmConn"))
-		{
-			mWindow->pushGui(s);
-			return;
-		}
 	}
 
-	// Gamma (gamma 工具, R/G/B 独立调整, 0.1 粗调 + 0.01 微调)
-	if (Utils::FileSystem::exists("/usr/local/bin/gamma"))
+	if (DarsosColor::available())
 	{
-		float initGamma[3] = { 1.0f, 1.0f, 1.0f };
-		{
-			std::istringstream gammaState(readTextFile("/dev/shm/CURRENT_GAMMA"));
-			if (!(gammaState >> initGamma[0] >> initGamma[1] >> initGamma[2]))
+		using namespace PanelSettings;
+		auto values = std::make_shared<Values>(read());
+		const size_t count = DarsosColor::hasChroma() ? values->size() : 6;
+		std::vector<std::shared_ptr<SliderComponent>> sliders;
+		auto window = mWindow;
+		auto preview = [values, window](const Values& next) {
+			if (next == *values)
+				return true;
+			if (!PanelSettings::apply(next))
 			{
-				const std::string home = getenv("HOME") ? getenv("HOME") : "/home/ark";
-				std::istringstream gammaConf(readTextFile((home + "/.config/colortemp.conf").c_str()));
-				std::string line;
-				while (std::getline(gammaConf, line))
-				{
-					std::istringstream row(line);
-					std::string key;
-					float r, g, b;
-					if (row >> key >> r >> g >> b && key == "gamma")
-					{
-						initGamma[0] = r;
-						initGamma[1] = g;
-						initGamma[2] = b;
-						break;
-					}
-				}
+				window->displayNotificationMessage(_("COULD NOT APPLY DISPLAY SETTINGS"));
+				return false;
 			}
-		}
-
-		auto coarseIdx = std::make_shared<std::array<int, 3>>();
-		auto fineIdx = std::make_shared<std::array<int, 3>>();
-
-		for (int ch = 0; ch < 3; ch++)
-		{
-			float value = initGamma[ch];
-			if (value < 0.55f || value > 1.5f)
-				value = 1.0f;
-
-			int coarse = (int)lroundf(value * 10.0f);
-			if (coarse < 6) coarse = 6;
-			if (coarse > 14) coarse = 14;
-			int fine = (int)lroundf(value * 100.0f) - coarse * 10;
-			if (fine < 0) fine = 0;
-			if (fine > 9) fine = 9;
-
-			(*coarseIdx)[ch] = coarse;
-			(*fineIdx)[ch] = fine;
-		}
-
-		static const char* gammaLabels[3] = { "GAMMA R", "GAMMA G", "GAMMA B" };
-		static const char* gammaFineLabels[3] = { "GAMMA R 0.01", "GAMMA G 0.01", "GAMMA B 0.01" };
-
-		auto applyGamma = [coarseIdx, fineIdx]() {
-			char vr[8], vg[8], vb[8];
-			snprintf(vr, sizeof(vr), "%.2f", (*coarseIdx)[0] / 10.0 + (*fineIdx)[0] / 100.0);
-			snprintf(vg, sizeof(vg), "%.2f", (*coarseIdx)[1] / 10.0 + (*fineIdx)[1] / 100.0);
-			snprintf(vb, sizeof(vb), "%.2f", (*coarseIdx)[2] / 10.0 + (*fineIdx)[2] / 100.0);
-
-			const std::string home = getenv("HOME") ? getenv("HOME") : "/home/ark";
-			const std::string cmd = Utils::FileSystem::exists("/usr/local/bin/colortemp")
-				? std::string("sudo -n /usr/local/bin/colortemp -r ") + vr + " -g " + vg + " -b " + vb
-				: std::string("sudo env HOME=") + home + " /usr/local/bin/gamma -r " + vr + " -g " + vg + " -b " + vb;
-			if (system(cmd.c_str()) != 0)
-				LOG(LogWarning) << "gamma apply failed";
+			*values = next;
+			return true;
 		};
-
-		for (int ch = 0; ch < 3; ch++)
+		s->addGroup(_("PANEL COLOR"));
+		for (size_t i = 0; i < count; ++i)
 		{
-			auto coarseList = std::make_shared<OptionListComponent<std::string>>(mWindow, _(gammaLabels[ch]), false);
-			for (int step = 6; step <= 14; step++)
-			{
-				char value[8];
-				snprintf(value, sizeof(value), "%.1f", step / 10.0);
-				coarseList->add(value, value, step == (*coarseIdx)[ch]);
-			}
-			coarseList->setSelectedChangedCallback([coarseIdx, ch, applyGamma](const std::string& value)
-			{
-				(*coarseIdx)[ch] = (int)lroundf(atof(value.c_str()) * 10.0f);
-				applyGamma();
+			const auto& c = controls[i];
+			auto slider = std::make_shared<SliderComponent>(window, c.low, c.high, c.step, c.unit);
+			slider->setValue((*values)[i]);
+			std::weak_ptr<SliderComponent> weak = slider;
+			slider->setOnValueChanged([values, i, weak, preview](const float& value) {
+				auto next = *values;
+				next[i] = (int)Math::round(value);
+				if (!preview(next))
+					if (auto item = weak.lock())
+						item->setValue((*values)[i]);
 			});
-			s->addWithLabel(_(gammaLabels[ch]), coarseList);
-
-			auto fineList = std::make_shared<OptionListComponent<std::string>>(mWindow, _(gammaFineLabels[ch]), false);
-			for (int d = 0; d <= 9; d++)
-			{
-				char value[4], label[8];
-				snprintf(value, sizeof(value), "%d", d);
-				snprintf(label, sizeof(label), "+0.%02d", d);
-				fineList->add(label, value, d == (*fineIdx)[ch]);
-			}
-			fineList->setSelectedChangedCallback([fineIdx, ch, applyGamma](const std::string& value)
-			{
-				(*fineIdx)[ch] = atoi(value.c_str());
-				applyGamma();
-			});
-			s->addWithLabel(_(gammaFineLabels[ch]), fineList);
+			s->addWithLabel(_(c.label), slider);
+			sliders.push_back(slider);
 		}
-	}
-
-	// 色温 (VOP2 gamma LUT): 6500K 中性, 越低越暖. 内核支持时写
-	// /sys/module/rockchipdrm/parameters/colortemp (持久, 游戏里也生效),
-	// 否则退回 /usr/local/bin/colortemp (仅当前 KMS 会话)
-	{
-		int curK = 6500;
-		const std::string ctempSys = "/sys/module/rockchipdrm/parameters/colortemp";
-		const std::string ctempConf = "/home/ark/.config/colortemp.conf";
-
-		if (Utils::FileSystem::exists(ctempSys)) {
-			int v = atoi(readTextFile(ctempSys.c_str()).c_str());
-			if (v >= 3000 && v <= 9000)
-				curK = v;
-		} else if (Utils::FileSystem::exists(ctempConf)) {
-			std::istringstream cs(readTextFile(ctempConf.c_str()));
-			std::string kind;
-			int v = 0;
-			cs >> kind >> v;
-			if (kind == "kelvin" && v >= 3000 && v <= 9000)
-				curK = v;
-		}
-
-		auto ctempSlider = std::make_shared<SliderComponent>(mWindow, 3000.f, 9000.f, 100.f, "K");
-		ctempSlider->setValue((float)curK);
-		ctempSlider->setOnValueChanged([](const float& newVal)
-		{
-			const std::string v = std::to_string((int)Math::round(newVal));
-
-			/* colortemp: 有内核参数走 sysfs (持久), 否则写 DRM LUT */
-			if (Utils::FileSystem::exists("/usr/local/bin/colortemp"))
-				runSystemCommand("sudo -n /usr/local/bin/colortemp -k " + v + " >/dev/null", "", nullptr);
+		s->addEntry(_("RESET TO DEFAULTS"), false, [sliders, preview] {
+			const auto defaults = PanelSettings::read(true);
+			if (preview(defaults))
+				for (size_t i = 0; i < sliders.size(); ++i)
+					sliders[i]->setValue(defaults[i]);
 		});
-		s->addWithLabel(_("COLOR TEMPERATURE"), ctempSlider);
-		s->addSaveFunc([ctempSlider]
-		{
-			const std::string v = std::to_string((int)Math::round(ctempSlider->getValue()));
-
-			if (Utils::FileSystem::exists("/usr/local/bin/colortemp"))
-				runSystemCommand("sudo -n /usr/local/bin/colortemp -k " + v + " >/dev/null", "", nullptr);
+		s->addSaveFunc([values, count] {
+			for (size_t i = 0; i < count; ++i)
+				Settings::getInstance()->setInt(PanelSettings::controls[i].key, (*values)[i]);
 		});
 	}
-
-  if (Utils::FileSystem::exists("/usr/local/bin/panel_set.sh"))
-  {
-    //Panel Contrast
-    int Dcontrast;
-    ApiSystem::getInstance()->getDContrast(Dcontrast);
-   	auto DcontrastComponent = std::make_shared<SliderComponent>(mWindow, 1.f, 100.f, 1.f, "%");
-    DcontrastComponent->setValue(Dcontrast);
-   	DcontrastComponent->setOnValueChanged([](const float &newVal)
-    {
-    	ApiSystem::getInstance()->setDContrast((int)Math::round(newVal));
-   	});
-    s->addSaveFunc([this, DcontrastComponent] {
-         SystemConf::getInstance()->set("Dcontrast.level", std::to_string((int)Math::round(DcontrastComponent->getValue())));
-    });
-
-	s->addWithLabel(_("PANEL CONTRAST"), DcontrastComponent);
-
-    //Panel Black Level (VOP2 BCSH brightness = black floor offset, 50 neutral)
-    int Dblack;
-    ApiSystem::getInstance()->getDBrightness(Dblack);
-    auto DblackComponent = std::make_shared<SliderComponent>(mWindow, 1.f, 100.f, 1.f, "%");
-    DblackComponent->setValue(Dblack);
-    DblackComponent->setOnValueChanged([](const float &newVal)
-    {
-        ApiSystem::getInstance()->setDBrightness((int)Math::round(newVal));
-    });
-    s->addSaveFunc([this, DblackComponent] {
-        SystemConf::getInstance()->set("Dblack.level", std::to_string((int)Math::round(DblackComponent->getValue())));
-    });
-
-    s->addWithLabel(_("PANEL BLACK LEVEL"), DblackComponent);
-
-    //Panel Saturation
-    int Dsaturation;
-    ApiSystem::getInstance()->getDSaturation(Dsaturation);
-   	auto DsaturationComponent = std::make_shared<SliderComponent>(mWindow, 1.f, 100.f, 1.f, "%");
-    DsaturationComponent->setValue(Dsaturation);
-   	DsaturationComponent->setOnValueChanged([](const float &newVal)
-    {
-    	ApiSystem::getInstance()->setDSaturation((int)Math::round(newVal));
-   	});
-    s->addSaveFunc([this, DsaturationComponent] {
-         SystemConf::getInstance()->set("Dsaturation.level", std::to_string((int)Math::round(DsaturationComponent->getValue())));
-    });
-
-	s->addWithLabel(_("PANEL SATURATION"), DsaturationComponent);
-
-    //Panel Hue
-    int Dhue;
-    ApiSystem::getInstance()->getDHue(Dhue);
-   	auto DhueComponent = std::make_shared<SliderComponent>(mWindow, 1.f, 100.f, 1.f, "%");
-    DhueComponent->setValue(Dhue);
-   	DhueComponent->setOnValueChanged([](const float &newVal)
-    {
-    	ApiSystem::getInstance()->setDHue((int)Math::round(newVal));
-   	});
-    s->addSaveFunc([this, DhueComponent] {
-         SystemConf::getInstance()->set("Dhue.level", std::to_string((int)Math::round(DhueComponent->getValue())));
-    });
-
-	s->addWithLabel(_("PANEL HUE"), DhueComponent);
-
-    if (!std::string(getShOutput(R"(grep 353 ~/.config/.DEVICE)")).empty())
-    {
-        //s->addEntry(_(""), false, [this] {  });
-	    s->addEntry(_("PANEL VERSION") + ": " + std::string(getShOutput(R"(panel_id.sh version)")), false, [this] {  });
-	    s->addEntry(_("PANEL ID") + ": " + std::string(getShOutput(R"(panel_id.sh id)")), false, [this] {  });
-    }
-
-  }
-
-	s->addEntry(_("RESET TO DEFAULTS"), true, [this, s] {
-		runSystemCommand("sudo -n /usr/local/bin/colortemp -reset >/dev/null 2>&1", "", nullptr);
-		runSystemCommand("sudo -n /usr/local/bin/panel_set.sh reset >/dev/null 2>&1", "", nullptr);
-		mWindow->postToUiThread([this, s]() {
-			delete s;
-			openDisplaySettings();
-		});
-	});
 
 	mWindow->pushGui(s);
 }
