@@ -1,4 +1,6 @@
 #include "IdleDisplay.h"
+#include "utils/FileSystemUtil.h"
+#include <SDL_hints.h>
 #include "BrightnessInfoComponent.h"
 #include "ThemeData.h"
 #include "PowerSaver.h"
@@ -112,6 +114,13 @@ void BrightnessInfoComponent::update(int deltaTime)
 	if (IdleDisplay::dimmed() || mCheckTime < CHECKBRIGHTNESSDELAY)
 		return;
 	mCheckTime = 0;
+
+	// disp2 can run without a backlight class device. In that case
+	// brightnessctl would spawn a failing shell pipeline every 40 ms.
+	static const bool pollBrightness = !SDL_GetHintBoolean("DARSOS_ES_PIPELINE", SDL_FALSE) ||
+		!Utils::FileSystem::getDirContent("/sys/class/backlight").empty();
+	if (!pollBrightness)
+		return;
 
 	int brightness = DisplayPanelControl::getInstance()->getBrightnessLevel();
 	if (brightness != mBrightness)

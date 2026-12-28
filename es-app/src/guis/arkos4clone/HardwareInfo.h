@@ -14,13 +14,14 @@ namespace HardwareInfo
         std::vector<int> cpus;               // logical CPUs in this cluster
         std::string maxFreq;                 // current scaling_max_freq (kHz)
         std::vector<std::string> availableFreqs;
+        std::vector<std::string> boostFreqs;   // subset requiring the global boost switch
     };
 
     int getCpuCoreCount();
     int getOnlineCpuCount();
     std::vector<CpuCluster> getCpuClusters();
     int getOnlineCpuCountForCluster(const CpuCluster& cluster);
-    void setCpuClusterMaxFreq(const std::string& policy, const std::string& freq);
+    bool setCpuClusterMaxFreq(const std::string& policy, const std::string& freq);
     void setCpuClusterCores(const std::string& policy, int count);
     std::string getCpuMaxFreq();
     void setCpuMaxFreq(const std::string& freq);

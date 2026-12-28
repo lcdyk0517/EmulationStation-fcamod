@@ -569,6 +569,23 @@ public:
 	}
 
 	//size_type
+	// Reflect a rejected setting without calling the same setter again.
+	void selectSilently(const T& value)
+	{
+		if (mMultiSelect)
+			return;
+		for (auto& entry : mEntries)
+		{
+			if (entry.object == value)
+			{
+				mEntries.at(getSelectedId()).selected = false;
+				entry.selected = true;
+				onSelectedChanged(false);
+				return;
+			}
+		}
+	}
+
 	void selectFirstItem()
 	{
 		for (unsigned int i = 0; i < mEntries.size(); i++)
@@ -669,7 +686,7 @@ private:
 		onSelectedChanged();
 	}
 
-	void onSelectedChanged()
+	void onSelectedChanged(bool notify = true)
 	{
 		if (mMultiSelect && mMultiSelectShowNames)
 		{
@@ -727,7 +744,7 @@ private:
 			}
 		}
         
-		if (mSelectedChangedCallback)
+		if (notify && mSelectedChangedCallback)
 			mSelectedChangedCallback(mEntries.at(getSelectedId()).object);		
 	}
 

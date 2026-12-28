@@ -1,4 +1,7 @@
 #include <string>
+#include <cerrno>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 #include <algorithm>
 #include "AudioManager.h"
@@ -126,6 +129,7 @@ bool GuiTools::addScriptsToMenu(MenuComponent& menu, const std::string& folderPa
     }
 
     // Sort case-insensitive
+    // Keep Netplay before Stop ZeroTier regardless of the localized labels.
     std::sort(folders.begin(), folders.end(),
         [](const std::pair<std::string, SubMenuWrapper*>& a,
            const std::pair<std::string, SubMenuWrapper*>& b) {
@@ -135,7 +139,7 @@ bool GuiTools::addScriptsToMenu(MenuComponent& menu, const std::string& folderPa
     std::sort(scripts.begin(), scripts.end(),
         [](const std::pair<std::string, std::string>& a,
            const std::pair<std::string, std::string>& b) {
-            return Utils::String::toLower(a.first) < Utils::String::toLower(b.first);
+            return Utils::String::toLower(a.second) < Utils::String::toLower(b.second);
         });
 
     // Add folder entries - capture only the pointer, not the whole vector
@@ -167,16 +171,23 @@ void GuiTools::launchTool(const std::string& script)
     VolumeControl::getInstance()->deinit();
     mWindow->deinit(true);
 
-    system("sudo chmod 666 /dev/tty1");
-    std::string cmd = "/bin/bash \"" + script + "\" 2>&1 > /dev/tty1";
-    int ret = system(cmd.c_str());
-    (void)ret;
-
-    system("setterm -clear all > /dev/tty1");
+    // Netplay uses SDL directly. Keep stderr in the journal and leave tty1 alone.
+    pid_t child = fork();
+    if (child == 0)
+    {
+        execl("/bin/bash", "bash", script.c_str(), (char*)nullptr);
+        _exit(127);
+    }
+    int status = 0;
+    pid_t done = -1;
+    if (child > 0)
+        do { done = waitpid(child, &status, 0); } while (done < 0 && errno == EINTR);
 
     mWindow->init(true);
     VolumeControl::getInstance()->init();
     AudioManager::getInstance()->init();
+    if (done < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        mWindow->displayNotificationMessage(_("ONLINE TOOL FAILED"));
 }
 
 bool GuiTools::input(InputConfig* config, Input input)

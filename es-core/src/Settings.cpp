@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include "PanelSettings.h"
 
 #include "utils/FileSystemUtil.h"
 #include "Log.h"
@@ -245,6 +246,8 @@ void Settings::setDefaults()
 	mStringMap["ThemeSet"] = "";
 	mStringMap["GlobalPerformanceGovernor"] = "performance";
 	mBoolMap["BrightnessPopup"] = true;
+	for (const auto& control : PanelSettings::controls)
+		mIntMap[control.key] = control.standard;
 	mIntMap["BacklightDimSeconds"] = 30;
 	mIntMap["BacklightOffSeconds"] = 60;
 	mIntMap["AutoSuspendMinutes"] = 5;

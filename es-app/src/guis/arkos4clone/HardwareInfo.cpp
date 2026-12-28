@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cctype>
 #include <glob.h>
+#include <unistd.h>
 
 namespace HardwareInfo
 {
@@ -98,6 +99,27 @@ namespace
         return freqs;
     }
 
+    const std::string boostPath = "/sys/devices/system/cpu/cpufreq/boost";
+
+    bool writeCpuValue(const std::string& path, const std::string& value)
+    {
+        if (value.empty() || value.find_first_not_of("0123456789") != std::string::npos)
+            return false;
+
+        const std::string cmd = "echo " + value + " | sudo -n tee '" + path + "' >/dev/null";
+        if (std::system(cmd.c_str()) != 0)
+            return false;
+
+        // Frequency QoS updates are applied by a kernel work item.
+        for (int i = 0; i < 20; ++i)
+        {
+            if (stripWhitespace(readSysfs(path)) == value)
+                return true;
+            usleep(5000);
+        }
+        return false;
+    }
+
     std::string cpuOnlinePath(int cpu)
     {
         return "/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/online";
@@ -164,6 +186,16 @@ std::vector<CpuCluster> getCpuClusters()
                 cluster.cpus.push_back(policyIndex(policy));
 
             cluster.availableFreqs = readFrequencyList(dir);
+            // A global toggle would also reset limits on other policies.
+            if (matches.gl_pathc == 1 && !stripWhitespace(readSysfs(boostPath)).empty())
+            {
+                cluster.boostFreqs = splitTokens(readSysfs(dir + "/scaling_boost_frequencies"));
+                for (const auto& freq : cluster.boostFreqs)
+                {
+                    if (std::find(cluster.availableFreqs.begin(), cluster.availableFreqs.end(), freq) == cluster.availableFreqs.end())
+                        cluster.availableFreqs.push_back(freq);
+                }
+            }
             cluster.maxFreq = stripWhitespace(readSysfs(dir + "/scaling_max_freq"));
             if (cluster.maxFreq.empty())
                 cluster.maxFreq = stripWhitespace(readSysfs(dir + "/cpuinfo_max_freq"));
@@ -210,33 +242,55 @@ int getOnlineCpuCountForCluster(const CpuCluster& cluster)
     return count;
 }
 
-void setCpuClusterMaxFreq(const std::string& policy, const std::string& freq)
+bool setCpuClusterMaxFreq(const std::string& policy, const std::string& freq)
 {
-    if (freq.empty())
-        return;
+    if (freq.empty() || freq.find_first_not_of("0123456789") != std::string::npos)
+        return false;
 
-    if (!policy.empty())
+    if (policy.empty())
     {
-        if (policy.compare(0, 6, "policy") != 0)
-            return;
-        for (size_t i = 6; i < policy.size(); i++)
-        {
-            if (!std::isdigit((unsigned char)policy[i]))
-                return;
-        }
-        ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpufreq/" + policy + "/scaling_max_freq >/dev/null 2>&1");
-        return;
+        // Older kernels expose only the per-CPU paths.
+        bool ok = true;
+        for (int cpu = 0; cpu < getCpuCoreCount(); ++cpu)
+            if (isCpuOnline(cpu))
+                ok &= writeCpuValue("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_max_freq", freq);
+        return ok;
     }
+    if (policy.compare(0, 6, "policy") != 0 || policy.size() == 6 ||
+        policy.find_first_not_of("0123456789", 6) != std::string::npos)
+        return false;
 
+    const std::string maxPath = "/sys/devices/system/cpu/cpufreq/" + policy + "/scaling_max_freq";
     for (const auto& cluster : getCpuClusters())
     {
         if (cluster.policy != policy)
             continue;
-        for (int cpu : cluster.cpus)
-            ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/scaling_max_freq >/dev/null 2>&1");
-        return;
+        if (std::find(cluster.availableFreqs.begin(), cluster.availableFreqs.end(), freq) == cluster.availableFreqs.end())
+            return false;
+        if (cluster.boostFreqs.empty())
+            return writeCpuValue(maxPath, freq);
+
+        const bool turbo = std::find(cluster.boostFreqs.begin(), cluster.boostFreqs.end(), freq) != cluster.boostFreqs.end();
+        const std::string original = stripWhitespace(readSysfs(boostPath));
+        const std::string target = turbo ? "1" : "0";
+        if (original != "0" && original != "1")
+            return false;
+
+        // Switching boost changes the policy limit. Always set the requested
+        // cap afterwards, including when leaving boost for a lower stock OPP.
+        if (original != target && !writeCpuValue(boostPath, target))
+            return false;
+        if (writeCpuValue(maxPath, freq))
+            return true;
+
+        // A failed overclock must never leave boost enabled by this request.
+        if (original == "0" && turbo)
+            writeCpuValue(boostPath, "0");
+        if (original == "0" || turbo)
+            writeCpuValue(maxPath, cluster.maxFreq);
+        return false;
     }
-    ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq >/dev/null 2>&1");
+    return false;
 }
 
 void setCpuClusterCores(const std::string& policy, int count)
@@ -277,7 +331,7 @@ void setCpuMaxFreq(const std::string& freq)
     const auto clusters = getCpuClusters();
     if (clusters.empty())
     {
-        ArkOSUtil::executeCommand("echo " + freq + " | sudo tee /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq >/dev/null 2>&1");
+        writeCpuValue("/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq", freq);
         return;
     }
 

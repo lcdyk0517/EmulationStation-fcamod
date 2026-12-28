@@ -37,6 +37,10 @@ namespace Renderer
 	static Transform4x4f	mvpMatrix		 = Transform4x4f::Identity();
 
 	static ShaderProgram    shaderProgramColorTexture;
+	static ShaderProgram    plainTexture;
+	static bool plainTextureReady = false;
+	static ShaderProgram    roundedTexture;
+	static bool roundedTextureReady = false;
 	static ShaderProgram    shaderProgramColorNoTexture;
 	static ShaderProgram    shaderProgramAlpha;
 
@@ -314,7 +318,11 @@ namespace Renderer
 					float distance = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - es_cornerRadius;	
 
 					if (distance > 0.0) {
+#ifdef ALPHA_CLIP
+						clr.a = 0.0;
+#else
 						discard;
+#endif
 					} 
 					else if (pos.x >= 1.0 && pos.y >= 1.0 && pos.x <= outputSize.x - 1.0 && pos.y <= abs(outputSize.y) - 1.0)
 					{
@@ -331,6 +339,33 @@ namespace Renderer
 		auto vertexShaderTexture = Shader::createShader(GL_VERTEX_SHADER, vertexSourceTexture);
 		auto fragmentShaderColorTexture = Shader::createShader(GL_FRAGMENT_SHADER, fragmentSourceTexture);
 		shaderProgramColorTexture.createShaderProgram(vertexShaderTexture, fragmentShaderColorTexture);
+
+		// On GE8300 even an inactive discard path slows down every covered tile.
+		// Compile separately so each program owns its shaders across context resets.
+		if (SDL_GetHintBoolean("DARSOS_ES_PIPELINE", SDL_FALSE))
+		{
+			auto compile = [&](ShaderProgram& program, const std::string& source) {
+				auto vertex = Shader::createShader(GL_VERTEX_SHADER, vertexSourceTexture);
+				auto fragment = Shader::createShader(GL_FRAGMENT_SHADER, source);
+				if (vertex.compileStatus && fragment.compileStatus &&
+					program.createShaderProgram(vertex, fragment))
+					return true;
+				vertex.deleteShader();
+				fragment.deleteShader();
+				return false;
+			};
+			plainTextureReady = compile(plainTexture, SHADER_VERSION_STRING + R"(
+				precision mediump float;
+				precision mediump sampler2D;
+				varying vec4 v_col;
+				varying vec2 v_tex;
+				uniform sampler2D u_tex;
+				void main() { gl_FragColor = texture2D(u_tex, v_tex) * v_col; }
+			)");
+			// With standard source-alpha blending, zero alpha preserves the destination.
+			fragmentSourceTexture.insert(SHADER_VERSION_STRING.size(), "#define ALPHA_CLIP\n");
+			roundedTextureReady = compile(roundedTexture, fragmentSourceTexture);
+		}
 		
 		// fragment shader (alpha texture)
 		std::string fragmentSourceAlpha =
@@ -684,6 +719,16 @@ namespace Renderer
 	{
 		resetCache();
 
+		if (plainTextureReady)
+		{
+			plainTexture.deleteProgram();
+			plainTextureReady = false;
+		}
+		if (roundedTextureReady)
+		{
+			roundedTexture.deleteProgram();
+			roundedTextureReady = false;
+		}
 		SDL_GL_DeleteContext(sdlContext);
 		sdlContext = nullptr;
 
@@ -947,9 +992,15 @@ namespace Renderer
 			auto it = _textures.find(boundTexture);
 			if (it != _textures.cend() && it->second != nullptr && it->second->type == GL_ALPHA)
 				useProgram(&shaderProgramAlpha);
+			else if (plainTextureReady && _vertices->saturation == 1.0f &&
+				_vertices->cornerRadius == 0.0f && !_vertices->customShader)
+				useProgram(&plainTexture);
 			else
 			{
 				ShaderProgram* shader = &shaderProgramColorTexture;
+				if (roundedTextureReady && !_vertices->customShader &&
+					_srcBlendFactor == Blend::SRC_ALPHA && _dstBlendFactor == Blend::ONE_MINUS_SRC_ALPHA)
+					shader = &roundedTexture;
 
 				if (_vertices->customShader != nullptr && !_vertices->customShader->path.empty())
 				{

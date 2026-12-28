@@ -253,6 +253,12 @@ namespace Renderer
 			}
 		}
 
+		// Defer the KMS flip wait to the next swap, keeping vsync and fence checks.
+		// The SDL hint is process-local so emulators retain their own buffering.
+		if (SDL_GetHintBoolean("DARSOS_ES_PIPELINE", SDL_FALSE) &&
+			SDL_strcasecmp(SDL_GetCurrentVideoDriver(), "KMSDRM") == 0)
+			SDL_SetHintWithPriority(SDL_HINT_VIDEO_DOUBLE_BUFFER, "0", SDL_HINT_OVERRIDE);
+
 		if((sdlWindow = SDL_CreateWindow("EmulationStation", sdlWindowPosition.x(), sdlWindowPosition.y(), windowWidth, windowHeight, windowFlags)) == nullptr)
 		{
 			LOG(LogError) << "Error creating SDL window!\n\t" << SDL_GetError();
