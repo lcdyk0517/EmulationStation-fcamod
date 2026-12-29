@@ -1178,7 +1178,7 @@ const std::vector<FileData*> FolderData::getChildrenListToDisplay()
 	{
 		auto compf = sort.comparisonFunction;
 
-		std::sort(ret.begin(), ret.end(), [scoringBoard, compf](const FileData* file1, const FileData* file2) -> bool
+		std::sort(ret.begin(), ret.end(), [&scoringBoard, compf](const FileData* file1, const FileData* file2) -> bool
 		{ 
 			auto s1 = scoringBoard.find((FileData*) file1);
 			auto s2 = scoringBoard.find((FileData*) file2);		
