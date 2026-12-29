@@ -82,6 +82,8 @@ public:
 	static std::string processRTLText(const std::string& text);
 
 private:
+	static bool canMergeGlow(TextCache* cache, const Transform4x4f& trans);
+	void renderMergedGlow(TextCache* cache, const Transform4x4f& trans, unsigned int size, unsigned int color, const Vector2f& glowOffset, unsigned char opacity);
 	void renderSingleGlow(TextCache* cache, const Transform4x4f& parentTrans, float x, float y, bool verticesChanged = true);
 
 	static FT_Library sLibrary;
