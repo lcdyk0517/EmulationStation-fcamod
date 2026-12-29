@@ -221,7 +221,13 @@ void SystemView::populate()
 			{
 				auto logo = carousel->getLogo(mCarousel.size() - 1);
 				if (logo)
+				{
+					// the carousel only knows the theme of one system: a text with ${system.fullName} needs the system's own
+					if (logo->isKindOf<TextComponent>())
+						logo->applyTheme(theme, "system", "logoText", ThemeFlags::FONT_PATH | ThemeFlags::FONT_SIZE | ThemeFlags::COLOR | ThemeFlags::FORCE_UPPERCASE | ThemeFlags::LINE_SPACING | ThemeFlags::TEXT);
+
 					ensureTexture(logo.get(), TextureLoadMode::STANDARD);
+				}
 			}
 		}
 	}
