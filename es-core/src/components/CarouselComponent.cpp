@@ -687,6 +687,15 @@ void CarouselComponent::onShow()
 	}
 }
 
+// Storyboards that aren't paused keep the power saver off
+static void pauseStoryboards(GuiComponent* comp)
+{
+	comp->pauseStoryboard();
+
+	for (unsigned int i = 0; i < comp->getChildCount(); i++)
+		pauseStoryboards(comp->getChild(i));
+}
+
 void CarouselComponent::onHide()
 {
 	GuiComponent::onHide();	
@@ -695,7 +704,10 @@ void CarouselComponent::onHide()
 	{
 		auto logo = mEntries.at(i).data.logo;
 		if (logo)
+		{
 			logo->isShowing() = false;
+			pauseStoryboards(logo.get());
+		}
 	}
 }
 
