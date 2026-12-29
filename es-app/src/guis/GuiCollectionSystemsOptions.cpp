@@ -167,10 +167,10 @@ void GuiCollectionSystemsOptions::initializeMenu()
 
 	addGroup(_("CREATE CUSTOM COLLECTION"));
 
-	auto unusedFolders = CollectionSystemManager::get()->getUnusedSystemsFromTheme();
-
-	auto createCustomCollection = [this, unusedFolders](const std::string& label, bool dynamicCollection)
+	auto createCustomCollection = [this](const std::string& label, bool dynamicCollection)
 	{				
+		// only now, because it looks into every folder of the theme
+		auto unusedFolders = CollectionSystemManager::get()->getUnusedSystemsFromTheme();
 		auto window = mWindow;
 
 		auto finalCreateCollection = [this, dynamicCollection, window](const std::string& newVal)

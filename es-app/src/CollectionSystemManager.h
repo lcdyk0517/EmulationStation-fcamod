@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 class FileData;
 class FolderData;
@@ -137,7 +138,13 @@ private:
 	bool includeFileInAutoCollections(FileData* file);
 
 	void updateSystemsFromTheme();	
-	std::vector<std::string> mSystemsFromTheme;
+	std::vector<std::string> getSystemsFromTheme();
+
+	// the names in the theme's collections.info, and all its entries: whether an entry is a system's folder
+	// (it holds a theme.xml) is looked up only when somebody asks, because every lookup reads the card
+	std::string mThemePath;
+	std::unordered_set<std::string> mThemeInfoNames;
+	std::vector<std::string> mThemeEntries; // in the card's order: looking them up in another order is slower
 
 	SystemData* mCustomCollectionsBundle;
 };
