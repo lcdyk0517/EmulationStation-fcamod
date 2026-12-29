@@ -466,6 +466,62 @@ void Font::renderSingleGlow(TextCache* cache, const Transform4x4f& parentTrans, 
 	renderTextCache(cache, verticesChanged);
 }
 
+bool Font::canMergeGlow(TextCache* cache, const Transform4x4f& t)
+{
+	// the offsets are whole pixels only if the text isn't scaled or rotated; shaders may use the vertex position
+	return cache->customShader.path.empty() && ((float*)&t)[0] == 1.0f && ((float*)&t)[5] == 1.0f && ((float*)&t)[1] == 0.0f && ((float*)&t)[4] == 0.0f;
+}
+
+void Font::renderMergedGlow(TextCache* cache, const Transform4x4f& trans, unsigned int size, unsigned int color, const Vector2f& glowOffset, unsigned char opacity)
+{
+	std::vector<Vector2f> offsets;
+	unsigned int alpha = color & 0xFF;
+	if (size == 1 && glowOffset.x() == 0 && glowOffset.y() == 0)
+	{
+		alpha = Math::min(0xFF, (int)alpha * 2);
+		offsets = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 } };
+	}
+	else
+	{
+		int n = size, x = -n, y = -n;
+		offsets.push_back(Vector2f(x, y));
+		for (int i = 0; i < 2 * n; i++) offsets.push_back(Vector2f(++x, y));
+		for (int i = 0; i < 2 * n; i++) offsets.push_back(Vector2f(x, ++y));
+		for (int i = 0; i < 2 * n; i++) offsets.push_back(Vector2f(--x, y));
+		for (int i = 0; i < 2 * n; i++) offsets.push_back(Vector2f(x, --y));
+	}
+	// Transform4x4f::round() moves negative positions by a pixel: keep each copy where renderSingleGlow puts it
+	for (Vector2f& o : offsets)
+	{
+		Transform4x4f t = trans;
+		t.translate(o.x(), o.y());
+		t.round();
+		o = Vector2f(t.r3().x() - trans.r3().x(), t.r3().y() - trans.r3().y());
+	}
+	const unsigned int col = Renderer::convertColor((color & 0xFFFFFF00) | (unsigned char)(alpha * (opacity / 255.0)));
+
+	static std::vector<Renderer::Vertex> merged; // main thread only, like all rendering
+	for (auto& list : cache->vertexLists)
+	{
+		if (list.textureIdPtr == nullptr || *list.textureIdPtr == 0 || list.verts.empty())
+			continue;
+
+		// every glyph starts and ends with a repeated vertex, so copies can follow each other in one strip
+		merged.clear();
+		merged.reserve(list.verts.size() * offsets.size());
+		for (const Vector2f& offset : offsets)
+			for (const Renderer::Vertex& v : list.verts)
+			{
+				merged.push_back(v);
+				merged.back().pos += offset;
+				merged.back().col = col;
+			}
+
+		Renderer::bindTexture(*list.textureIdPtr);
+		Renderer::drawTriangleStrips(merged.data(), (unsigned int)merged.size(), Renderer::Blend::SRC_ALPHA, Renderer::Blend::ONE_MINUS_SRC_ALPHA);
+	}
+}
+
 void Font::renderTextCacheEx(TextCache* cache, const Transform4x4f& parentTrans, unsigned int mGlowSize, unsigned int mGlowColor, Vector2f& mGlowOffset, unsigned char mOpacity)
 {
 	if ((mGlowColor & 0x000000FF) != 0 && mGlowSize > 0)
@@ -475,44 +531,49 @@ void Font::renderTextCacheEx(TextCache* cache, const Transform4x4f& parentTrans,
 		glowTrans.round();
 		Renderer::setMatrix(glowTrans);
 
-		auto copy = cache->vertexLists;
-
-		cache->setRenderingGlow(true);
-
-		if (mGlowSize == 1 && mGlowOffset == Vector2f::Zero())
-		{
-			int a = Math::min(0xFF, (mGlowColor & 0xFF) * 2);
-			cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)(a * (mOpacity / 255.0)));
-
-			renderSingleGlow(cache, glowTrans, 1, 0);
-			renderSingleGlow(cache, glowTrans, 0, 1, false);
-			renderSingleGlow(cache, glowTrans, -1, 0, false);
-			renderSingleGlow(cache, glowTrans, 0, -1, false);
-		}
+		if (canMergeGlow(cache, glowTrans))
+			renderMergedGlow(cache, glowTrans, mGlowSize, mGlowColor, mGlowOffset, mOpacity);
 		else
 		{
-			cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)((mGlowColor & 0xFF) * (mOpacity / 255.0)));
+			auto copy = cache->vertexLists;
 
-			int x = -mGlowSize;
-			int y = -mGlowSize;
+			cache->setRenderingGlow(true);
 
-			renderSingleGlow(cache, glowTrans, x, y);
+			if (mGlowSize == 1 && mGlowOffset == Vector2f::Zero())
+			{
+				int a = Math::min(0xFF, (mGlowColor & 0xFF) * 2);
+				cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)(a * (mOpacity / 255.0)));
 
-			for (int i = 0; i < 2 * mGlowSize; i++)
-				renderSingleGlow(cache, glowTrans, ++x, y, false);
+				renderSingleGlow(cache, glowTrans, 1, 0);
+				renderSingleGlow(cache, glowTrans, 0, 1, false);
+				renderSingleGlow(cache, glowTrans, -1, 0, false);
+				renderSingleGlow(cache, glowTrans, 0, -1, false);
+			}
+			else
+			{
+				cache->setColor((mGlowColor & 0xFFFFFF00) | (unsigned char)((mGlowColor & 0xFF) * (mOpacity / 255.0)));
 
-			for (int i = 0; i < 2 * mGlowSize; i++)
-				renderSingleGlow(cache, glowTrans, x, ++y, false);
+				int x = -mGlowSize;
+				int y = -mGlowSize;
 
-			for (int i = 0; i < 2 * mGlowSize; i++)
-				renderSingleGlow(cache, glowTrans, --x, y, false);
+				renderSingleGlow(cache, glowTrans, x, y);
 
-			for (int i = 0; i < 2 * mGlowSize; i++)
-				renderSingleGlow(cache, glowTrans, x, --y, false);
+				for (int i = 0; i < 2 * mGlowSize; i++)
+					renderSingleGlow(cache, glowTrans, ++x, y, false);
+
+				for (int i = 0; i < 2 * mGlowSize; i++)
+					renderSingleGlow(cache, glowTrans, x, ++y, false);
+
+				for (int i = 0; i < 2 * mGlowSize; i++)
+					renderSingleGlow(cache, glowTrans, --x, y, false);
+
+				for (int i = 0; i < 2 * mGlowSize; i++)
+					renderSingleGlow(cache, glowTrans, x, --y, false);
+			}
+
+			cache->setRenderingGlow(false);
+			cache->vertexLists = copy;
 		}
-
-		cache->setRenderingGlow(false);
-		cache->vertexLists = copy;
 	}
 
 	auto trans = parentTrans;
