@@ -309,7 +309,10 @@ FT_Face Font::getFaceForChar(unsigned int id)
 	static const std::vector<std::string> fallbackFonts = getFallbackFontPaths();
 
 	// look through our current font + fallback fonts to see if any have the glyph we're looking for
-	for(unsigned int i = 0; i < fallbackFonts.size() + 1; i++)
+	// No fallback font has a line break or DEL. Searching for them loads every fallback font (8 MB) for each new
+	// Font, as its constructor measures characters 32 to 127, and gives the main font's "missing" character anyway.
+	const size_t faceCount = (id == '\n' || id == 127) ? 1 : fallbackFonts.size() + 1;
+	for(unsigned int i = 0; i < faceCount; i++)
 	{
 		auto fit = mFaceCache.find(i);
 
