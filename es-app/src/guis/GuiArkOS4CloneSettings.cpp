@@ -1105,17 +1105,18 @@ void GuiArkOS4CloneSettings::openKernelSettings()
         s->addWithLabel(_("STARTS AT NEXT BOOT"), pendingText);
     }
 
-    auto confirmSwitch = [this](const std::string& target) {
+    auto confirmSwitch = [this, s](const std::string& target) {
         Window* window = mWindow;
         window->pushGui(new GuiMsgBox(window,
             _("SWITCH TO KERNEL") + " " + target + "?\n" + _("THE SYSTEM RESTARTS AFTERWARDS."),
-            _("YES"), [window, target] {
+            _("YES"), [window, target, s] {
                 window->renderSplashScreen(_("SWITCHING KERNEL..."));
                 int rc = system(("sudo " + SWITCH + " " + target + " > /dev/null 2>&1").c_str());
                 if (rc != 0) {
                     window->pushGui(new GuiMsgBox(window, _("COULD NOT SWITCH THE KERNEL"), _("OK")));
                     return;
                 }
+                s->close(); // this page still shows the kernel selected before
                 window->pushGui(new GuiMsgBox(window, _("KERNEL SWITCHED"),
                     _("RESTART SYSTEM"), [] {
                         Utils::Platform::quitES(Utils::Platform::QuitMode::REBOOT);
