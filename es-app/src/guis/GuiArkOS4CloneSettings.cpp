@@ -1082,7 +1082,7 @@ void GuiArkOS4CloneSettings::openKernelSettings()
     static const std::string SWITCH = "/usr/local/bin/switch-kernel";
 
     // "status" is the kernel of the boot files: original / arkos4clone_fix
-    // are the two 4.4 builds (battery driver), 5.10 is the 5.10 kernel.
+    // are the two 4.4 builds (battery driver), 5.10 or 5.10.252 is the 5.10 kernel.
     // executeCommand() keeps the trailing newline of the output
     auto oneLine = [](std::string v) {
         while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
@@ -1090,7 +1090,7 @@ void GuiArkOS4CloneSettings::openKernelSettings()
     };
     std::string configured = oneLine(ArkOSUtil::executeCommand(SWITCH + " status 2>/dev/null"));
     std::string running = oneLine(ArkOSUtil::executeCommand("uname -r"));
-    bool configured510 = (configured == "5.10");
+    bool configured510 = (configured.compare(0, 4, "5.10") == 0);
     bool running510 = (running.compare(0, 4, "5.10") == 0);
 
     auto s = new GuiSettings(mWindow, _("KERNEL"));
