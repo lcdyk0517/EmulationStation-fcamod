@@ -94,7 +94,7 @@ bool hasStickSwitchSupport()
 // USB switch sysfs path for R36Max2
 static const std::string USB_SWITCH_PATH = "/sys/devices/platform/ff2c0000.syscon/ff2c0000.syscon:usb2-phy@100";
 
-bool isUsbManualSwitch()
+static bool detectUsbManualSwitch()
 {
     std::string mode = ArkOSUtil::executeCommand("/usr/local/bin/console_detect -O 2>/dev/null");
 
@@ -116,6 +116,13 @@ bool isUsbManualSwitch()
     LOG(LogInfo) << "USB Switch: isUsbManualSwitch = " << (result ? "true" : "false");
 
     return result;
+}
+
+// The console model can't change while ES runs
+bool isUsbManualSwitch()
+{
+    static const bool manual = detectUsbManualSwitch();
+    return manual;
 }
 
 bool isUsbInternal()
