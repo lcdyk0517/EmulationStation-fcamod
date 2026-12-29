@@ -9,6 +9,7 @@
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiGeneralScreensaverOptions.h"
 #include "IdleDisplay.h"
+#include "BrickControls.h"
 #include "PanelSettings.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiScraperStart.h"
@@ -4667,6 +4668,10 @@ void GuiMenu::openDArkOSSettings()
 	    Utils::FileSystem::exists("/sys/devices/platform/rk3562-joystick") ||
 	    Utils::FileSystem::exists("/usr/local/bin/ogage"))
 		s->addEntry(_("INPUT CONTROL"), true, [this] { openInputControl(); }, "iconControllers");
+	if (BrickControls::available())
+		s->addEntry(_("FN SWITCH"), true, [this] { openBrickControls(); }, "iconControllers");
+	if (BrickControls::hasLights())
+		s->addEntry(_("LIGHTING SETTINGS"), true, [this] { openBrickLighting(); }, "iconBrightnessctl");
 	if (hasStickLed)
 		s->addEntry(_("JOYSTICK LED"), true, [this] { openJoystickLedSettings(); }, "iconBrightnessctl");
 	if (Utils::FileSystem::exists("/sys/devices/platform/power-leds"))
@@ -5191,7 +5196,11 @@ void GuiMenu::openPerformanceSettingsGlobal()
 		return range;
 	};
 
+	if (BrickControls::managesGovernors())
+		s->addGroup(_("GOVERNORS CONTROLLED BY FN SWITCH"));
 	auto addGovernor = [this, s](const std::string& label, const std::string& device) {
+		if (BrickControls::managesGovernors())
+			return;
 		const auto control = HardwareInfo::getGovernorControl(device);
 		if (control.current.empty() || control.choices.empty())
 			return;
@@ -5718,6 +5727,111 @@ void GuiMenu::openPowerLedSettings()
 	}
 
 	mWindow->pushGui(s);
+}
+
+void GuiMenu::setBrickOption(const std::string& key, const std::string& value)
+{
+	auto settings = Settings::getInstance();
+	const auto previous = settings->getString(key);
+	if (!settings->setString(key, value))
+		return;
+	if (!BrickControls::configure())
+	{
+		settings->setString(key, previous);
+		BrickControls::configure();
+		mWindow->pushGui(new GuiMsgBox(mWindow, key == "BrickFnAction" ?
+			_("COULD NOT APPLY FN SWITCH") : _("COULD NOT APPLY LIGHTING")));
+		return;
+	}
+	settings->saveFile();
+}
+
+void GuiMenu::openBrickControls()
+{
+	auto s = new GuiSettings(mWindow, _("FN SWITCH"));
+	auto action = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FN SWITCH"), false);
+	std::vector<std::pair<std::string, std::string>> actions = {
+		{ _("DISABLED"), "off" }, { _("ON DEMAND / PERFORMANCE"), "performance" }
+	};
+	if (BrickControls::hasLights())
+		actions.emplace_back(_("LIGHTS OFF / ON"), "lights");
+	if (BrickControls::hasStick())
+		actions.emplace_back(_("D-PAD / LEFT STICK"), "stick");
+	action->addRange(actions, Settings::getInstance()->getString("BrickFnAction"));
+	action->setSelectedChangedCallback([this](const std::string& value) { setBrickOption("BrickFnAction", value); });
+	s->addWithDescription(_("FN SWITCH"), _("UP / DOWN"), action);
+	mWindow->pushGui(s);
+}
+
+void GuiMenu::openBrickLighting()
+{
+	auto s = new GuiSettings(mWindow, _("LIGHTING SETTINGS"));
+	using Choices = std::vector<std::pair<std::string, std::string>>;
+	auto addOption = [this, s](const std::string& title, const std::string& key, const Choices& choices) {
+		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
+		list->addRange(choices, Settings::getInstance()->getString(key));
+		list->setSelectedChangedCallback([this, key](const std::string& value) { setBrickOption(key, value); });
+		s->addWithLabel(title, list);
+	};
+	if (BrickControls::available() && Settings::getInstance()->getString("BrickFnAction") == "lights")
+		s->addGroup(_("LIGHTS CONTROLLED BY FN SWITCH"));
+	else
+		addOption(_("LED LIGHTING"), "BrickLedPower", {{_("OFF"), "off"}, {_("ON"), "on"}});
+
+	addOption(_("LED BRIGHTNESS"), "BrickLedBrightness", {
+		{"100%", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}
+	});
+	addOption(_("ANIMATION SPEED"), "BrickLedSpeed", {
+		{_("NORMAL"), "normal"}, {_("SLOW"), "slow"}, {_("FAST"), "fast"}
+	});
+	addOption(_("TOP LIGHT BAR"), "BrickLedEffect", {
+		{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("LIGHT WAVE"), "wave"},
+		{_("COMET TRAIL"), "comet"}, {_("SCANNER SWEEP"), "scanner"}, {_("CENTER RIPPLE"), "ripple"},
+		{_("RAINBOW FLOW"), "rainbow"}, {_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
+	});
+	addOption(_("BAR DIRECTION"), "BrickLedDirection", {
+		{_("LEFT TO RIGHT"), "forward"}, {_("RIGHT TO LEFT"), "reverse"}
+	});
+	addOption(_("BUTTON LIGHTS"), "BrickLedButtons", {
+		{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("RAINBOW FLOW"), "rainbow"},
+		{_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
+	});
+	s->addEntry(_("LIGHT COLORS"), true, [this] { openBrickColors(); }, "iconBrightnessctl");
+	mWindow->pushGui(s);
+}
+
+void GuiMenu::openBrickColors()
+{
+	auto lights = new GuiSettings(mWindow, _("LIGHT COLORS"));
+	auto addColor = [this, lights](const std::string& title, const std::string& key, const std::string& inherit) {
+		std::vector<std::pair<std::string, std::string>> colors = {
+			{_("BLUE"), "000014"}, {_("RED"), "140000"}, {_("ORANGE"), "140600"},
+			{_("YELLOW"), "141400"}, {_("GREEN"), "001400"}, {_("CYAN"), "001414"},
+			{_("PURPLE"), "0a0014"}, {_("PINK"), "140008"}, {_("WHITE"), "0a0a0a"}, {_("OFF"), "000000"}
+		};
+		if (!inherit.empty())
+			colors.insert(colors.begin(), {inherit, ""});
+		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
+		list->addRange(colors, Settings::getInstance()->getString(key));
+		list->setSelectedChangedCallback([this, key](const std::string& value) { setBrickOption(key, value); });
+		lights->addWithLabel(title, list);
+	};
+
+	lights->addGroup(_("MULTICOLOR EFFECTS USE THEIR OWN COLORS"));
+	addColor(_("DEFAULT COLOR"), "BrickLedColor", "");
+	addColor(_("TOP LIGHT BAR"), "BrickLedBar", _("DEFAULT COLOR"));
+	// Frame slots count from one. R3 precedes L3, and R2 precedes R1.
+	addColor("L3", "BrickLed.10", _("DEFAULT COLOR"));
+	addColor("R3", "BrickLed.9", _("DEFAULT COLOR"));
+	addColor("L1", "BrickLed.11", _("DEFAULT COLOR"));
+	addColor("L2", "BrickLed.12", _("DEFAULT COLOR"));
+	addColor("R1", "BrickLed.14", _("DEFAULT COLOR"));
+	addColor("R2", "BrickLed.13", _("DEFAULT COLOR"));
+
+	lights->addGroup(_("TOP LIGHT BAR FROM LEFT TO RIGHT"));
+	for (int i = 1; i <= 8; ++i)
+		addColor("LED " + std::to_string(i), "BrickLed." + std::to_string(i), _("BAR COLOR"));
+	mWindow->pushGui(lights);
 }
 
 void GuiMenu::openInputControl()

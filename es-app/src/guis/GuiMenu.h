@@ -61,6 +61,10 @@ private:
         void openJoystickSettings();
         void openGlobalHotkeys();
         void openInputControl();
+        void openBrickControls();
+        void openBrickLighting();
+        void openBrickColors();
+        void setBrickOption(const std::string& key, const std::string& value);
         void openPerformanceSettingsGlobal();
         void openZramSettings();
         void openSdCardSettings();

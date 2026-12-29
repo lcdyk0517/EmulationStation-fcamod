@@ -118,6 +118,8 @@ set(ES_HEADERS
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifiList.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/SdCardControl.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HotkeyConfig.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/BrickControls.h
+	${CMAKE_CURRENT_SOURCE_DIR}/src/BrickLights.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HardwareInfo.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/FreqProfile.h
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.h
@@ -255,6 +257,7 @@ set(ES_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/GuiWifiList.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/SdCardControl.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HotkeyConfig.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/BrickControls.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/HardwareInfo.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/FreqProfile.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/guis/arkos4clone/ArkOSUtil.cpp

@@ -1,6 +1,7 @@
 //EmulationStation, a graphical front-end for ROM browsing. Created by Alec "Aloshi" Lofquist.
 //http://www.aloshi.com
 #include "IdleDisplay.h"
+#include "BrickControls.h"
 #include "romm/RommSync.h"
 #include "romm/RommSaves.h"
 #include "romm/RommPlaySessions.h"
@@ -805,6 +806,8 @@ int main(int argc, char* argv[])
 	int lastTime = SDL_GetTicks();
 	int ps_time = SDL_GetTicks();
 	IdleDisplay::init();
+	if ((BrickControls::available() || BrickControls::hasLights()) && !BrickControls::configure())
+		LOG(LogWarning) << "Cannot restore Brick controls";
 
 	bool running = true;
 
@@ -977,6 +980,7 @@ int main(int argc, char* argv[])
 	Romm::stopOnDemand();
 	ThreadedHasher::stop();
 	IdleDisplay::reset();
+	BrickControls::stop();
 	ThreadedScraper::stop();
 
 	ApiSystem::getInstance()->deinit();
