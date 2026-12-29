@@ -1353,17 +1353,16 @@ std::vector<std::string> CollectionSystemManager::getSystemsFromConfig()
 	return systems;
 }
 
-// gets all folders from the current theme path
+// lists the current theme's folder. Which entries are systems is checked later, see themeFolderExists
 void CollectionSystemManager::updateSystemsFromTheme()
-{	
-	std::vector<std::string> systems;
+{
+	mThemePath.clear();
+	mThemeInfoNames.clear();
+	mThemeEntries.clear();
 
 	auto themeSets = ThemeData::getThemeSets();
 	if (themeSets.empty())
-	{
-		mSystemsFromTheme = systems;
 		return;
-	}
 
 	std::map<std::string, ThemeSet>::const_iterator set = themeSets.find(Settings::getInstance()->getString("ThemeSet"));
 	if(set == themeSets.cend())
@@ -1374,36 +1373,38 @@ void CollectionSystemManager::updateSystemsFromTheme()
 	}
 
 	std::string themePath = set->second.path;
-	if (Utils::FileSystem::exists(themePath))
-	{		
-		// Read supported custom collections names from 'collections.info' file
-		if (Utils::FileSystem::exists(themePath + "/collections.info"))
-		{
-			for (auto line : Utils::FileSystem::readAllLines(themePath + "/collections.info"))
-			{
-				if (line.empty() || line.find("#") == 0 || line.find(";") == 0 || line.find("/") == 0)
-					continue;
+	if (!Utils::FileSystem::exists(themePath))
+		return;
 
-				systems.push_back(line);
-			}
-		}
+	mThemePath = themePath;
 
-		auto dirContent = Utils::FileSystem::getDirContent(themePath);	
-		for (auto file : dirContent)
+	// Read supported custom collections names from 'collections.info' file
+	if (Utils::FileSystem::exists(themePath + "/collections.info"))
+	{
+		for (auto line : Utils::FileSystem::readAllLines(themePath + "/collections.info"))
 		{
-			if (!Utils::FileSystem::isDirectory(file))
+			if (line.empty() || line.find("#") == 0 || line.find(";") == 0 || line.find("/") == 0)
 				continue;
 
-			//... here you have a directory
-			std::string folder = Utils::FileSystem::getFileName(file);				
-			if (Utils::FileSystem::exists(set->second.getThemePath(folder)))
-				systems.push_back(folder);						
+			mThemeInfoNames.insert(line);
 		}
-
-		std::sort(systems.begin(), systems.end());
 	}
-	
-	mSystemsFromTheme = systems;
+
+	for (auto file : Utils::FileSystem::getDirContent(themePath))
+		mThemeEntries.push_back(Utils::FileSystem::getFileName(file));
+}
+
+// all systems the theme knows. This looks into every folder of the theme, which can take half a second on a handheld
+std::vector<std::string> CollectionSystemManager::getSystemsFromTheme()
+{
+	std::vector<std::string> systems(mThemeInfoNames.cbegin(), mThemeInfoNames.cend());
+
+	for (const auto& entry : mThemeEntries)
+		if (mThemeInfoNames.find(entry) == mThemeInfoNames.cend() && themeFolderExists(entry))
+			systems.push_back(entry);
+
+	std::sort(systems.begin(), systems.end());
+	return systems;
 }
 
 // returns the unused folders from current theme path
@@ -1412,7 +1413,7 @@ std::vector<std::string> CollectionSystemManager::getUnusedSystemsFromTheme()
 	// get used systems in es_systems.cfg
 	std::vector<std::string> systemsInUse = getSystemsFromConfig();
 	// get available folders in theme
-	std::vector<std::string> themeSys = mSystemsFromTheme;
+	std::vector<std::string> themeSys = getSystemsFromTheme();
 	// get folders assigned to custom collections
 	std::vector<std::string> autoSys = getCollectionThemeFolders(false);
 	// get folder assigned to custom collections
@@ -1499,7 +1500,15 @@ std::vector<std::string> CollectionSystemManager::getUserCollectionThemeFolders(
 // returns whether a specific folder exists in the theme
 bool CollectionSystemManager::themeFolderExists(const std::string& folder)
 {
-	return std::find(mSystemsFromTheme.cbegin(), mSystemsFromTheme.cend(), folder) != mSystemsFromTheme.cend();
+	if (mThemeInfoNames.find(folder) != mThemeInfoNames.cend())
+		return true;
+
+	// compare the name first: only the few folders that are asked for are looked up on the card
+	if (std::find(mThemeEntries.cbegin(), mThemeEntries.cend(), folder) == mThemeEntries.cend())
+		return false;
+
+	std::string path = mThemePath + "/" + folder;
+	return Utils::FileSystem::isDirectory(path) && Utils::FileSystem::exists(path + "/theme.xml");
 }
 
 bool CollectionSystemManager::includeFileInAutoCollections(FileData* file)
