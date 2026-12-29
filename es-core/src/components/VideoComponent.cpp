@@ -559,6 +559,8 @@ void VideoComponent::setPlaylist(std::shared_ptr<IPlaylist> playList)
 		setVideo(video);
 	else if (!mConfig.defaultVideoPath.empty())
 		setVideo(mConfig.defaultVideoPath);
+	else
+		setVideo(""); // nothing to play: don't try to play the theme's "{random}" itself
 }
 
 void VideoComponent::setRoundCorners(float value) 
