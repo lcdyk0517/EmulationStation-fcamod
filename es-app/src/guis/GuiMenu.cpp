@@ -31,8 +31,11 @@
 #include "VolumeControl.h"
 #include <SDL_events.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <sstream>
+#include <thread>
 #include "utils/Platform.h"
 #include "utils/FileSystemUtil.h"
 #include "resources/Font.h"
@@ -208,6 +211,68 @@ static std::string getWifiStatusText()
 	return "ON";
 }
 
+// The last known values, shown until the new ones are there (main thread only)
+static std::string sStatusSound = "...";
+static std::string sStatusWifi = "...";
+
+static std::string getStatusLine()
+{
+	std::string battery = Utils::String::trim(Utils::String::replace(readTextFile("/tmp/battery.percent"), "\n", ""));
+	if (battery.empty())
+		battery = Utils::String::trim(Utils::String::replace(readTextFile("/sys/class/power_supply/battery/capacity"), "\n", ""));
+
+	return _("BAT") + ": " + battery + "% | " + _("SND") + ": " + sStatusSound + " | " +
+		_("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("WIFI") + ": " + sStatusWifi;
+}
+
+// The text after "title=" in the boot screen's theme
+static std::string getDistroVersion()
+{
+	std::istringstream lines(readTextFile("/usr/share/plymouth/themes/text.plymouth"));
+	std::string line;
+	while (std::getline(lines, line))
+		if (line.find("title") != std::string::npos)
+			return line.size() > 6 ? line.substr(6, 44) : "";
+
+	return "";
+}
+
+struct GuiMenu::StatusResult
+{
+	std::atomic<bool> done { false };
+	std::string sound;
+	std::string wifi;
+};
+
+void GuiMenu::loadStatus()
+{
+	auto result = std::make_shared<StatusResult>();
+	mStatusResult = result;
+
+	// the thread only knows the result, so the menu can be closed before it is done
+	std::thread([result]
+	{
+		result->sound = getShOutput("current_volume");
+		result->wifi = getWifiStatusText();
+		result->done = true;
+	}).detach();
+}
+
+void GuiMenu::update(int deltaTime)
+{
+	GuiComponent::update(deltaTime);
+
+	if (mStatusResult == nullptr || !mStatusResult->done)
+		return;
+
+	sStatusSound = mStatusResult->sound;
+	sStatusWifi = mStatusResult->wifi;
+	mStatusResult = nullptr;
+
+	if (mStatusText != nullptr)
+		mStatusText->setText(getStatusLine());
+}
+
 GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(window, _("MAIN MENU").c_str())
 {
 	// MAIN MENU
@@ -276,8 +341,9 @@ GuiMenu::GuiMenu(Window *window, bool animate) : GuiComponent(window), mMenu(win
 #else
 	addEntry(_("QUIT").c_str(), true, [this] { openQuitMenu(); }, "iconQuit");
 
-	addEntry(_("BAT") + ": " + std::string(getShOutput(R"(cat /tmp/battery.percent 2>/dev/null || cat /sys/class/power_supply/battery/capacity)")) + "%" + " | " + _("SND") + ": " + std::string(getShOutput(R"(current_volume)")) + " | " + _("BRT") + ": " + std::to_string(ApiSystem::getInstance()->getBrightnessLevel()) + "% | " + _("WIFI") + ": " + getWifiStatusText(), false, [this] {  });
-	addEntry(_("Distro Version") + ": " + std::string(getShOutput(R"(cat /usr/share/plymouth/themes/text.plymouth | grep title | cut -c 7-50)")), false, [this] {  });
+	mStatusText = addEntry(getStatusLine(), false, [this] {  });
+	addEntry(_("Distro Version") + ": " + getDistroVersion(), false, [this] {  });
+	loadStatus();
 #endif
 
 	addChild(&mMenu);
@@ -374,7 +440,7 @@ void GuiMenu::openCollectionSystemSettings()
 	mWindow->pushGui(new GuiCollectionSystemsOptions(mWindow));
 }
 
-void GuiMenu::addEntry(const std::string& name, bool add_arrow, const std::function<void()>& func, const std::string iconName)
+std::shared_ptr<TextComponent> GuiMenu::addEntry(const std::string& name, bool add_arrow, const std::function<void()>& func, const std::string iconName)
 {
 	auto theme = ThemeData::getMenuTheme();
 	std::shared_ptr<Font> font = theme->Text.font;
@@ -402,6 +468,7 @@ void GuiMenu::addEntry(const std::string& name, bool add_arrow, const std::funct
 
 	row.makeAcceptInputHandler(func);
 	mMenu.addRow(row);
+	return text;
 }
 
 bool GuiMenu::input(InputConfig* config, Input input)
