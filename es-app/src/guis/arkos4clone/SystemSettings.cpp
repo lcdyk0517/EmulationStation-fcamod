@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <algorithm>
 
 namespace SystemSettings
@@ -279,6 +280,17 @@ static void writeSwapNode(const std::string& dir, const std::string& node, bool 
     ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(on ? 1 : 0) + " > " + dir + "/" + node + "'");
 }
 
+// each sudo call takes about 150 ms on an RK3326: only write a value that differs
+static void updateSwapNode(const std::string& dir, const std::string& node, bool on)
+{
+    if (dir.empty()) return;
+    std::ifstream file(dir + "/" + node);
+    int current;
+    if (file >> current && (current != 0) == on)
+        return;
+    writeSwapNode(dir, node, on);
+}
+
 bool getButtonSwapAb()
 {
     return readSwapNode(getButtonSwapDir(), "swap_ab");
@@ -307,8 +319,8 @@ bool hasButtonSwapSupport()
 void applySavedButtonSwap()
 {
     std::string dir = getButtonSwapDir();
-    writeSwapNode(dir, "swap_ab", Settings::getInstance()->getBool("ButtonSwapAb"));
-    writeSwapNode(dir, "swap_xy", Settings::getInstance()->getBool("ButtonSwapXy"));
+    updateSwapNode(dir, "swap_ab", Settings::getInstance()->getBool("ButtonSwapAb"));
+    updateSwapNode(dir, "swap_xy", Settings::getInstance()->getBool("ButtonSwapXy"));
 }
 
 void applyButtonSwapOnStartup()

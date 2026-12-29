@@ -9,6 +9,8 @@
 #include <sstream>
 #include <cstdlib>
 #include <algorithm>
+#include <mutex>
+#include <thread>
 
 namespace LedControl
 {
@@ -516,7 +518,7 @@ bool hasPixelLed()
     return Utils::FileSystem::exists(PIXEL_LED_FIRST);
 }
 
-void applyPixelLed()
+static void pixelLedCommands(std::vector<std::string>& cmds)
 {
     if (!hasPixelLed()) {
         return;
@@ -539,19 +541,19 @@ void applyPixelLed()
             // LED1 is the low-battery red (driven by the driver below 20%);
             // LED2..5 light at 20/40/60/80 %.
             const int threshold = (i == 0) ? 0 : i * 20;
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " +
-                std::to_string(threshold) + " > " + thresholdPath + "'");
+            cmds.push_back("echo " +
+                std::to_string(threshold) + " > " + thresholdPath);
         } else {
             const bool on = (mode == 1) &&
                 Settings::getInstance()->getBool("PixelLed" + std::to_string(i) + "On");
-            ArkOSUtil::executeCommand("sudo sh -c 'echo 0 > " + thresholdPath + "'");
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " +
-                std::to_string(on ? 1 : 0) + " > " + brightnessPath + "'");
+            cmds.push_back("echo 0 > " + thresholdPath);
+            cmds.push_back("echo " +
+                std::to_string(on ? 1 : 0) + " > " + brightnessPath);
         }
     }
 }
 
-void applyPowerLed()
+static void powerLedCommands(std::vector<std::string>& cmds)
 {
     if (!hasPowerLed()) {
         return;
@@ -580,12 +582,12 @@ void applyPowerLed()
     if (hasPowerLedRed()) {
         std::string thresholdPath = POWER_LED_RED.substr(0, POWER_LED_RED.rfind('/')) + "/battery_threshold";
         if (Utils::FileSystem::exists(thresholdPath)) {
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(redThreshold) + " > " + thresholdPath + "'");
+            cmds.push_back("echo " + std::to_string(redThreshold) + " > " + thresholdPath);
         }
         // 阈值=0时，用户控制 brightness
         if (redThreshold == 0) {
             int brightness = (redMode == 1) ? 1 : 0; // ON=1, OFF=0
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(brightness) + " > " + POWER_LED_RED + "'");
+            cmds.push_back("echo " + std::to_string(brightness) + " > " + POWER_LED_RED);
         }
     }
 
@@ -593,12 +595,12 @@ void applyPowerLed()
     if (hasPowerLedBlue()) {
         std::string thresholdPath = POWER_LED_BLUE.substr(0, POWER_LED_BLUE.rfind('/')) + "/battery_threshold";
         if (Utils::FileSystem::exists(thresholdPath)) {
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(blueThreshold) + " > " + thresholdPath + "'");
+            cmds.push_back("echo " + std::to_string(blueThreshold) + " > " + thresholdPath);
         }
         // 阈值=0时，用户控制 brightness
         if (blueThreshold == 0) {
             int brightness = (blueMode == 1) ? 1 : 0; // ON=1, OFF=0
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(brightness) + " > " + POWER_LED_BLUE + "'");
+            cmds.push_back("echo " + std::to_string(brightness) + " > " + POWER_LED_BLUE);
         }
     }
 
@@ -606,24 +608,65 @@ void applyPowerLed()
     if (hasArkOS4CloneLed()) {
         std::string thresholdPath = ARKOS4CLONE_LED.substr(0, ARKOS4CLONE_LED.rfind('/')) + "/battery_threshold";
         if (Utils::FileSystem::exists(thresholdPath)) {
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(arkosThreshold) + " > " + thresholdPath + "'");
+            cmds.push_back("echo " + std::to_string(arkosThreshold) + " > " + thresholdPath);
         }
         // 阈值=0时，用户控制 brightness
         if (arkosThreshold == 0) {
             int brightness = (arkosMode == 1) ? 1 : 0; // RED=1, BLUE=0
-            ArkOSUtil::executeCommand("sudo sh -c 'echo " + std::to_string(brightness) + " > " + ARKOS4CLONE_LED + "'");
+            cmds.push_back("echo " + std::to_string(brightness) + " > " + ARKOS4CLONE_LED);
         }
     }
 }
 
+// Each write runs as its own "sudo sh -c" (the settings menu waits for them).
+static void runEach(const std::vector<std::string>& cmds)
+{
+    for (const auto& c : cmds)
+        ArkOSUtil::executeCommand("sudo sh -c '" + c + "'");
+}
+
+void applyPixelLed()
+{
+    if (!hasPixelLed()) return;
+    std::vector<std::string> cmds;
+    pixelLedCommands(cmds);
+    runEach(cmds);
+}
+
+void applyPowerLed()
+{
+    if (!hasPowerLed()) return;
+    std::vector<std::string> cmds;
+    powerLedCommands(cmds);
+    runEach(cmds);
+}
+
+// For the battery indicator's callback, which runs on the main thread whenever the battery level or
+// charging state changes: each sudo/sh start costs about 150 ms on an RK3326 (two of them measured
+// as a 0.3 s frame on the R36XX). The settings are read here; the writes go to one "sudo sh -c" on
+// a background thread, one batch at a time and in order.
+void applyBatteryLedsAsync()
+{
+    std::vector<std::string> cmds;
+    if (hasPowerLed()) powerLedCommands(cmds);
+    if (hasPixelLed()) pixelLedCommands(cmds);
+    if (cmds.empty()) return;
+
+    std::string script;
+    for (const auto& c : cmds)
+        script += (script.empty() ? "" : "; ") + c;
+
+    static std::mutex runLock;
+    std::thread([script]() {
+        std::lock_guard<std::mutex> lock(runLock);
+        ArkOSUtil::executeCommand("sudo sh -c '" + script + "'");
+    }).detach();
+}
+
 void applyPowerLedOnStartup()
 {
-    if (hasPowerLed()) {
-        applyPowerLed();
-    }
-    if (hasPixelLed()) {
-        applyPixelLed();
-    }
+    // nothing waits for the LEDs: start their one sudo call in the background
+    applyBatteryLedsAsync();
 }
 
 }

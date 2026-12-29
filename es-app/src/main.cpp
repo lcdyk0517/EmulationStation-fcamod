@@ -684,8 +684,7 @@ int main(int argc, char* argv[])
 	// Set battery state callback for power LED updates
 	if (auto bat = window.getBatteryIndicator())
 		bat->setBatteryStateCallback([](int level, bool charging) {
-			LedControl::applyPowerLed();
-			LedControl::applyPixelLed();
+			LedControl::applyBatteryLedsAsync();
 		});
 
 	bool splashScreen = Settings::getInstance()->getBool("SplashScreen");
