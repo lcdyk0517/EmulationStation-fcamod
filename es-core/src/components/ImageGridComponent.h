@@ -1685,7 +1685,7 @@ std::shared_ptr<GridTileComponent> ImageGridComponent<T>::getSelectedTile()
 		if (tile->isSelected())
 			return tile;
 
-	for (auto entry : mEntries)
+	for (const auto& entry : mEntries)
 		if (entry.data.tile != nullptr)
 			if (entry.data.tile->isSelected())
 				return entry.data.tile;
