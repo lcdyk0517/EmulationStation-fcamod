@@ -88,6 +88,7 @@ private:
 
     // Kernel (4.4 / 5.10) switch
     void openKernelSettings();
+    void showKernelSettings(const std::string& status);
 
     // ROMS SD Card functions
     void openSdCardSettings();

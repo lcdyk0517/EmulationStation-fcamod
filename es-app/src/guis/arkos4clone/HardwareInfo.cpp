@@ -1,5 +1,6 @@
 #include "guis/arkos4clone/HardwareInfo.h"
 #include "guis/arkos4clone/ArkOSUtil.h"
+#include "utils/FileSystemUtil.h"
 #include "utils/StringUtil.h"
 #include "LocaleES.h"
 
@@ -10,6 +11,14 @@
 
 namespace HardwareInfo
 {
+
+static bool devfreqExists(const std::string& name)
+{
+    for (auto& path : Utils::FileSystem::getDirContent("/sys/class/devfreq"))
+        if (Utils::FileSystem::getFileName(path).find(name) != std::string::npos)
+            return true;
+    return false;
+}
 
 int getCpuCoreCount()
 {
@@ -104,8 +113,7 @@ void setCpuCores(int count)
 
 bool hasGpuFreqControl()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*gpu* 2>/dev/null | head -1");
-    return !Utils::String::trim(result).empty();
+    return devfreqExists("gpu");
 }
 
 std::string getGpuDevPath()
@@ -160,8 +168,7 @@ static std::string dmcDevPath()
 
 bool hasDmcFreqControl()
 {
-    std::string result = ArkOSUtil::executeCommand("ls -d /sys/class/devfreq/*dmc* 2>/dev/null | head -1");
-    return !Utils::String::trim(result).empty();
+    return devfreqExists("dmc");
 }
 
 std::string getDmcMaxFreq()

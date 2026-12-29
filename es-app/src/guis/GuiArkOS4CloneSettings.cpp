@@ -1,6 +1,7 @@
 #include "guis/GuiArkOS4CloneSettings.h"
 #include "LocaleES.h"
 #include "utils/Platform.h"
+#include "guis/GuiLoading.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiTextEditPopupKeyboard.h"
 #include "guis/GuiSettings.h"
@@ -146,9 +147,9 @@ GuiArkOS4CloneSettings::GuiArkOS4CloneSettings(Window* window)
         openSdCardSettings();
     }, "iconGames");
 
-    // Kernel (4.4 / 5.10) - only on systems that ship both kernels
-    if (Utils::FileSystem::exists("/usr/local/bin/switch-kernel") &&
-        !ArkOSUtil::executeCommand("/usr/local/bin/switch-kernel status 2>/dev/null").empty()) {
+    // Kernel (4.4 / 5.10) - only on systems that ship both kernels. "switch-kernel status" compares whole kernel
+    // images (0.5 to 1.1 s at first), so it only runs when the entry is opened.
+    if (Utils::FileSystem::exists("/usr/local/bin/switch-kernel") && Utils::FileSystem::exists("/boot/consoles/kernel")) {
         mMenu.addEntry(_("KERNEL"), true, [this] {
             openKernelSettings();
         }, "");
@@ -1079,6 +1080,13 @@ void GuiArkOS4CloneSettings::openSystemUpdate()
 
 void GuiArkOS4CloneSettings::openKernelSettings()
 {
+    mWindow->pushGui(new GuiLoading<std::string>(mWindow, _("PLEASE WAIT"),
+        [](IGuiLoadingHandler*) { return ArkOSUtil::executeCommand("/usr/local/bin/switch-kernel status 2>/dev/null"); },
+        [this](std::string configured) { showKernelSettings(configured); }));
+}
+
+void GuiArkOS4CloneSettings::showKernelSettings(const std::string& status)
+{
     static const std::string SWITCH = "/usr/local/bin/switch-kernel";
 
     // "status" is the kernel of the boot files: original / arkos4clone_fix
@@ -1088,7 +1096,11 @@ void GuiArkOS4CloneSettings::openKernelSettings()
         while (!v.empty() && (v.back() == '\n' || v.back() == '\r')) v.pop_back();
         return v;
     };
-    std::string configured = oneLine(ArkOSUtil::executeCommand(SWITCH + " status 2>/dev/null"));
+    std::string configured = oneLine(status);
+    if (configured.empty()) {
+        mWindow->pushGui(new GuiMsgBox(mWindow, _("THE KERNEL OF THIS SYSTEM CAN'T BE SWITCHED"), _("OK")));
+        return;
+    }
     std::string running = oneLine(ArkOSUtil::executeCommand("uname -r"));
     bool configured510 = (configured.compare(0, 4, "5.10") == 0);
     bool running510 = (running.compare(0, 4, "5.10") == 0);
