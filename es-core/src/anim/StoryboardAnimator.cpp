@@ -194,7 +194,20 @@ bool StoryboardAnimator::update(int elapsed)
 		}
 	}
 
-	if (_finishedStories.size() == mStoryBoard->animations.size())
+	// Animations that are switched off never run, so they can't finish either
+	size_t enabledCount = 0;
+	for (auto anim : mStoryBoard->animations)
+		if (anim->enabled)
+			enabledCount++;
+
+	if (enabledCount == 0)
+	{
+		clearStories();
+		pause();
+		return false;
+	}
+
+	if (_finishedStories.size() == enabledCount)
 	{
 		if (mStoryBoard->repeat == 1)
 		{
