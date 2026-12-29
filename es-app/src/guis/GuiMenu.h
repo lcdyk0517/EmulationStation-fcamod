@@ -32,6 +32,7 @@ public:
         GuiMenu(Window* window, bool animate = true);
 
         bool input(InputConfig* config, Input input) override;        
+        void update(int deltaTime) override;
         std::vector<HelpPrompt> getHelpPrompts() override;      
         static void openQuitMenu_static(Window *window, bool quickAccessMenu = false, bool animate = true);
 
@@ -44,7 +45,8 @@ public:
         static void editKeyboardMappings(Window *window, IKeyboardMapContainer* mapping, bool editable);
 
 private:
-        void addEntry(const std::string& name, bool add_arrow, const std::function<void()>& func, const std::string iconName = "");
+        std::shared_ptr<TextComponent> addEntry(const std::string& name, bool add_arrow, const std::function<void()>& func, const std::string iconName = "");
+        void loadStatus();
         void addVersionInfo();
         void openCollectionSystemSettings();
         void openConfigInput(); 
@@ -103,6 +105,11 @@ private:
 
         MenuComponent mMenu;
         std::shared_ptr<TextComponent> mVersion;
+
+        // battery, sound, brightness and Wi-Fi line: sound and Wi-Fi come from shell commands, on a thread of their own
+        struct StatusResult;
+        std::shared_ptr<TextComponent> mStatusText;
+        std::shared_ptr<StatusResult> mStatusResult; // while the thread works
 
         static std::shared_ptr<OptionListComponent<std::string>> createRatioOptionList(Window *window, std::string configname);
         static std::shared_ptr<OptionListComponent<std::string>> createVideoResolutionModeOptionList(Window *window, std::string configname, std::string configoptname = "videomode", const std::string output = "");
