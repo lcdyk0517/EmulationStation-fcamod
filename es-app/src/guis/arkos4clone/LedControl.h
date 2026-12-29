@@ -48,6 +48,8 @@ namespace LedControl
     void applyPixelLed();
     void applyPowerLed();
     void applyPowerLedOnStartup();
+    // Same writes as applyPowerLed + applyPixelLed, in one sudo call on a background thread
+    void applyBatteryLedsAsync();
 }
 
 #endif // ES_APP_GUIS_ARKOS4CLONE_LEDCONTROL_H
