@@ -27,6 +27,12 @@
 #include "ApiSystem.h"
 #include "DisplayPanelControl.h"
 #include <algorithm>
+#ifndef WIN32
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <unistd.h>
+#endif
 
 #define FADE_TIME					(500)
 #define DATE_TIME_UPDATE_INTERVAL	(100)
@@ -55,6 +61,60 @@ SystemScreenSaver::SystemScreenSaver(Window* window) :
 	
 	mVideoChangeTime = 30000;
 }
+
+#ifndef WIN32
+// Being stopped (systemctl stop, reboot) ends ES without any cleanup. If the backlight
+// is off at that moment it stays off, and the next start takes that for the user's level.
+static const char* BACKLIGHT = "/sys/class/backlight/backlight/brightness";
+static char sLitLevel[16];
+static size_t sLitLength = 0;
+static struct sigaction sOldTerm;
+
+static void relightOnTerm(int signum)	// async-signal-safe calls only
+{
+	int saved = errno;
+	int fd = open(BACKLIGHT, O_WRONLY | O_CLOEXEC);
+	if (fd >= 0)
+	{
+		if (write(fd, sLitLevel, sLitLength) < 0) {}
+		close(fd);
+	}
+	sigaction(SIGTERM, &sOldTerm, nullptr);	// and stop the way it would have
+	raise(signum);
+	errno = saved;
+}
+
+static void watchTerm(bool on)
+{
+	if (!on)
+	{
+		if (sLitLength > 0)
+			sigaction(SIGTERM, &sOldTerm, nullptr);
+		sLitLength = 0;
+		return;
+	}
+
+	if (sLitLength > 0)
+		return;
+
+	int fd = open(BACKLIGHT, O_RDONLY | O_CLOEXEC);
+	if (fd < 0)
+		return;
+	ssize_t length = read(fd, sLitLevel, sizeof(sLitLevel));
+	close(fd);
+	if (length <= 0)
+		return;
+
+	struct sigaction action = {};
+	action.sa_handler = relightOnTerm;
+	sigemptyset(&action.sa_mask);
+	sLitLength = (size_t)length;
+	if (sigaction(SIGTERM, &action, &sOldTerm) != 0)
+		sLitLength = 0;
+}
+#else
+static void watchTerm(bool) {}
+#endif
 
 SystemScreenSaver::~SystemScreenSaver()
 {
@@ -236,6 +296,7 @@ void SystemScreenSaver::startScreenSaver()
 		if (sysbright > 0)
 		{
 			mSavedBrightness = sysbright;
+			watchTerm(true);
 			DisplayPanelControl::getInstance()->setBrightnessLevel(0);
 		}
 
@@ -252,7 +313,10 @@ void SystemScreenSaver::startScreenSaver()
 void SystemScreenSaver::restoreBrightness()
 {
 	if (mSavedBrightness > 0)
+	{
 		DisplayPanelControl::getInstance()->setBrightnessLevel(mSavedBrightness);
+		watchTerm(false);
+	}
 
 	mSavedBrightness = -1;
 }
