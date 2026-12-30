@@ -5173,6 +5173,60 @@ void GuiMenu::openZramSettings()
 	mWindow->pushGui(s);
 }
 
+namespace
+{
+// The headline follows the kernel. Only explicit input edits the saved profile.
+class FnGovernorList : public OptionListComponent<std::string>
+{
+public:
+	FnGovernorList(Window* window, const std::string& label, const HardwareInfo::GovernorControl& control)
+		: OptionListComponent<std::string>(window, label, false), mNode(control.node),
+		  mKey(control.key), mSaved(BrickControls::configuredGovernor(control)),
+		  mLabel(std::make_shared<MultiLineMenuEntry>(window, Utils::String::toUpper(label), savedText())) {}
+
+	std::shared_ptr<MultiLineMenuEntry> label() const { return mLabel; }
+
+	bool input(InputConfig* config, Input event) override
+	{
+		// Successive D-pad edits must advance from the last saved choice, even
+		// when the switch keeps the hardware in performance mode.
+		if (event.value && (config->isMappedLike("left", event) || config->isMappedLike("right", event)))
+			selectSilently(Settings::getInstance()->getString(mKey));
+		return OptionListComponent<std::string>::input(config, event);
+	}
+
+	void update(int deltaTime) override
+	{
+		mElapsed += deltaTime;
+		if (mElapsed >= 200)
+		{
+			mElapsed = 0;
+			const auto saved = Settings::getInstance()->getString(mKey);
+			if (saved != mSaved)
+			{
+				mSaved = saved;
+				mLabel->setDescription(savedText());
+			}
+			std::string live;
+			std::ifstream node(mNode);
+			if (node >> live && live != getSelected())
+				selectSilently(live);
+		}
+		OptionListComponent<std::string>::update(deltaTime);
+	}
+
+private:
+	std::string savedText() const
+	{
+		return std::string(_("SAVED PROFILE")) + "  " + _(mSaved);
+	}
+
+	std::string mNode, mKey, mSaved;
+	std::shared_ptr<MultiLineMenuEntry> mLabel;
+	int mElapsed = 0;
+};
+}
+
 void GuiMenu::openPerformanceSettingsGlobal()
 {
 	auto s = new GuiSettings(mWindow, _("PERFORMANCE SETTINGS"));
@@ -5196,21 +5250,23 @@ void GuiMenu::openPerformanceSettingsGlobal()
 		return range;
 	};
 
-	if (BrickControls::managesGovernors())
-		s->addGroup(_("SAVED GOVERNORS FOR FN SWITCH"));
 	auto addGovernor = [this, s](const std::string& label, const std::string& device) {
 		const auto control = HardwareInfo::getGovernorControl(device);
 		if (control.current.empty() || control.choices.empty())
 			return;
 
-		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
-		const auto configured = BrickControls::configuredGovernor(control);
+		std::shared_ptr<FnGovernorList> fn;
+		std::shared_ptr<OptionListComponent<std::string>> list;
+		if (BrickControls::managesGovernors())
+			list = fn = std::make_shared<FnGovernorList>(mWindow, label, control);
+		else
+			list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
 		for (const auto& name : control.choices)
-			list->add(_(name), name, name == configured);
+			list->add(_(name), name, name == control.current);
 		if (!list->hasSelection())
 			return;
 
-		list->setSelectedChangedCallback([this, control, previous = configured, menu = list.get()](const std::string& value) mutable {
+		list->setSelectedChangedCallback([this, control, previous = control.current, menu = list.get()](const std::string& value) mutable {
 			if (!BrickControls::setGovernor(control, value))
 			{
 				menu->selectSilently(previous);
@@ -5221,7 +5277,16 @@ void GuiMenu::openPerformanceSettingsGlobal()
 			if (Settings::getInstance()->setString(control.key, value))
 				Settings::getInstance()->saveFile();
 		});
-		s->addWithLabel(label, list);
+		if (fn)
+		{
+			ComponentListRow row;
+			row.addElement(fn->label(), true);
+			row.addElement(list, false);
+			s->addRow(row);
+			s->setUpdateType(ComponentListFlags::UpdateType::UPDATE_ALWAYS);
+		}
+		else
+			s->addWithLabel(label, list);
 	};
 
 	const auto clusters = HardwareInfo::getCpuClusters();
