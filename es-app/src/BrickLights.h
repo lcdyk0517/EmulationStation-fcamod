@@ -15,6 +15,16 @@ constexpr int ledCount = 14;
 constexpr int ringSize = 11;
 using Frame = std::array<uint8_t, frameSlots * 3>;
 constexpr unsigned maxLevel = 20;
+
+// User RGB is 0..255. Presets and the wire format use the lower LED limit.
+inline unsigned scaleRgb(unsigned rgb, unsigned from, unsigned to)
+{
+	unsigned result = 0;
+	for (int shift : {16, 8, 0})
+		result |= ((((rgb >> shift) & 255) * to + from / 2) / from) << shift;
+	return result;
+}
+
 enum class Effect { Fixed, Breathe, Wave, Comet, Scanner, Ripple, Rainbow, Aurora, Sunset };
 
 inline Effect effect(const std::string& id)

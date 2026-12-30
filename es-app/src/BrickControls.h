@@ -9,6 +9,8 @@ namespace BrickControls
 	bool available();
 	bool horizontalSlider();
 	bool hasLights();
+	unsigned customRgb(const std::string& key);
+	bool previewRgb(const std::string& key, unsigned rgb);
 	bool hasStick();
 	bool configure();
 	bool managesGovernors();

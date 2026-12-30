@@ -5874,6 +5874,49 @@ void GuiMenu::openBrickLighting()
 	mWindow->pushGui(s);
 }
 
+namespace
+{
+class StickRgbSettings : public GuiSettings
+{
+public:
+	StickRgbSettings(Window* window, const std::string& title, const std::string& key, unsigned rgb)
+		: GuiSettings(window, title), mKey(key), mRgb(rgb)
+	{
+		addGroup(_("CUSTOM RGB"));
+		const std::string labels[] = { _("RED"), _("GREEN"), _("BLUE") };
+		for (int i = 0; i < 3; ++i)
+		{
+			const int shift = 16 - 8 * i;
+			auto slider = std::make_shared<SliderComponent>(window, 0.f, 255.f, 1.f);
+			slider->setValue((mRgb >> shift) & 255);
+			std::weak_ptr<SliderComponent> weak = slider;
+			slider->setOnValueChanged([this, shift, weak](const float& value) {
+				const auto next = (mRgb & ~(255u << shift)) | (static_cast<unsigned>(Math::round(value)) << shift);
+				if (next == mRgb)
+					return;
+				if (BrickControls::previewRgb(mKey, next))
+					mRgb = next;
+				else
+				{
+					if (auto item = weak.lock())
+						item->setValue((mRgb >> shift) & 255);
+					mWindow->displayNotificationMessage(_("COULD NOT APPLY LIGHTING"));
+				}
+			});
+			addWithLabel(labels[i], slider);
+		}
+	}
+
+	// Start closes the whole menu stack without calling GuiSettings::save().
+	// Flush once on exit instead of writing the card on every slider tick.
+	~StickRgbSettings() override { Settings::getInstance()->saveFile(); }
+
+private:
+	std::string mKey;
+	unsigned mRgb;
+};
+}
+
 void GuiMenu::openBrickColors()
 {
 	auto lights = new GuiSettings(mWindow, _("LIGHT COLORS"));
@@ -5885,22 +5928,40 @@ void GuiMenu::openBrickColors()
 		};
 		if (!inherit.empty())
 			colors.insert(colors.begin(), {inherit, ""});
+		if (BrickControls::horizontalSlider())
+			colors.emplace_back(_("CUSTOM RGB"), "custom");
 		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
 		list->addRange(colors, Settings::getInstance()->getString(key));
-		list->setSelectedChangedCallback([this, key](const std::string& value) { setBrickOption(key, value); });
+		list->setSelectedChangedCallback([this, key, title](const std::string& value) {
+			if (value != "custom")
+				return setBrickOption(key, value);
+			const auto rgb = BrickControls::customRgb(key);
+			auto settings = Settings::getInstance();
+			const auto previous = settings->getString(key);
+			settings->setString(key, value);
+			if (!BrickControls::previewRgb(key, rgb))
+			{
+				settings->setString(key, previous);
+				BrickControls::configure();
+				mWindow->displayNotificationMessage(_("COULD NOT APPLY LIGHTING"));
+				return;
+			}
+			mWindow->pushGui(new StickRgbSettings(mWindow, title, key, rgb));
+		});
 		lights->addWithLabel(title, list);
 	};
 
 	lights->addGroup(_("MULTICOLOR EFFECTS USE THEIR OWN COLORS"));
-	addColor(_("DEFAULT COLOR"), "BrickLedColor", "");
 	if (BrickControls::horizontalSlider())
 	{
-		addColor(_("LEFT STICK"), "TspLedLeft", _("DEFAULT COLOR"));
-		addColor(_("RIGHT STICK"), "TspLedRight", _("DEFAULT COLOR"));
-		addColor(_("LOGO LIGHT"), "TspLedLogo", _("DEFAULT COLOR"));
+		addColor(_("SHARED COLOR"), "BrickLedColor", "");
+		addColor(_("LEFT STICK"), "TspLedLeft", _("USE SHARED COLOR"));
+		addColor(_("RIGHT STICK"), "TspLedRight", _("USE SHARED COLOR"));
+		addColor(_("LOGO LIGHT"), "TspLedLogo", _("USE SHARED COLOR"));
 		mWindow->pushGui(lights);
 		return;
 	}
+	addColor(_("DEFAULT COLOR"), "BrickLedColor", "");
 	addColor(_("TOP LIGHT BAR"), "BrickLedBar", _("DEFAULT COLOR"));
 	// Frame slots count from one. R3 precedes L3, and R2 precedes R1.
 	addColor("L3", "BrickLed.10", _("DEFAULT COLOR"));

@@ -7,6 +7,19 @@ using namespace BrickLights;
 
 int main()
 {
+	for (unsigned shift : {0, 8, 16})
+	{
+		for (unsigned channel = 0; channel <= 255; ++channel)
+			assert(scaleRgb(channel << shift, 255, maxLevel) ==
+				static_cast<unsigned>(std::lround(channel * maxLevel / 255.0)) << shift);
+		for (unsigned channel = 0; channel <= maxLevel; ++channel)
+		{
+			const auto preset = channel << shift;
+			assert(scaleRgb(scaleRgb(preset, maxLevel, 255), 255, maxLevel) == preset);
+		}
+	}
+	assert(scaleRgb(0xff8000, 255, maxLevel) == 0x140a00);
+	assert(scaleRgb(0xffffff, 255, maxLevel) == 0x141414);
 	Config c;
 	assert(!c.animated() && render(c, 0) == Frame{});
 	c.colors.fill(0x140608);

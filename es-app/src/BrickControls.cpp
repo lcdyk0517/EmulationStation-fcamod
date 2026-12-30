@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
 #include <fstream>
@@ -54,12 +55,23 @@ bool writeFrame(const char* path, const void* data, size_t length)
 	return ok;
 }
 
-unsigned int readColor(const std::string& key, unsigned int fallback)
+unsigned parseRgb(const std::string& color, unsigned fallback)
 {
-	const auto color = Settings::getInstance()->getString(key);
 	if (color.size() != 6 || color.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
 		return fallback;
-	const unsigned int rgb = std::strtoul(color.c_str(), nullptr, 16);
+	return std::strtoul(color.c_str(), nullptr, 16);
+}
+
+unsigned int readColor(const std::string& key, unsigned int fallback)
+{
+	auto settings = Settings::getInstance();
+	const auto color = settings->getString(key);
+	if (color == "custom")
+	{
+		auto rgb = parseRgb(settings->getString(key + ".rgb"), 0x1000000);
+		return rgb <= 0xffffff ? BrickLights::scaleRgb(rgb, 255, BrickLights::maxLevel) : fallback;
+	}
+	const unsigned int rgb = parseRgb(color, fallback);
 	if ((rgb >> 16) > BrickLights::maxLevel || ((rgb >> 8) & 255) > BrickLights::maxLevel || (rgb & 255) > BrickLights::maxLevel)
 		return fallback;
 	return rgb;
@@ -386,6 +398,34 @@ bool available()
 
 bool hasLights() { return (isBrick() || horizontalSlider()) && access(strip, W_OK) == 0; }
 bool hasStick() { return isBrick() && access(stick, W_OK) == 0; }
+
+unsigned customRgb(const std::string& key)
+{
+	auto settings = Settings::getInstance();
+	const auto saved = parseRgb(settings->getString(key + ".rgb"), 0x1000000);
+	if (saved <= 0xffffff)
+		return saved;
+	if (key != "BrickLedColor" && settings->getString(key).empty() &&
+		settings->getString("BrickLedColor") == "custom")
+		return customRgb("BrickLedColor");
+	const auto base = readColor("BrickLedColor", 0x000014);
+	return BrickLights::scaleRgb(readColor(key, base), BrickLights::maxLevel, 255);
+}
+
+bool previewRgb(const std::string& key, unsigned rgb)
+{
+	auto settings = Settings::getInstance();
+	const auto previous = settings->getString(key + ".rgb");
+	char hex[7];
+	std::snprintf(hex, sizeof(hex), "%06x", rgb & 0xffffff);
+	settings->setString(key + ".rgb", hex);
+	const auto action = settings->getString("BrickFnAction");
+	if (lighting.configure(action))
+		return true;
+	settings->setString(key + ".rgb", previous);
+	lighting.configure(action);
+	return false;
+}
 
 bool configure()
 {
