@@ -66,7 +66,7 @@ unsigned int readColor(const std::string& key, unsigned int fallback)
 {
 	auto settings = Settings::getInstance();
 	const auto color = settings->getString(key);
-	if (color == "custom")
+	if (color == "custom" && horizontalSlider())
 	{
 		auto rgb = parseRgb(settings->getString(key + ".rgb"), 0x1000000);
 		return rgb <= 0xffffff ? BrickLights::scaleRgb(rgb, 255, BrickLights::maxLevel) : fallback;
@@ -223,6 +223,12 @@ public:
 			for (auto device : { "policy0", "gpu", "dmc" })
 			{
 				auto control = HardwareInfo::getGovernorControl(device);
+				if (!horizontalSlider())
+				{
+					if (!control.current.empty())
+						mGovernors.push_back(control);
+					continue;
+				}
 				if (control.current.empty() || control.choices.empty())
 					continue;
 				// Keep the configured value separate from the live override.
@@ -253,13 +259,16 @@ public:
 			stop();
 			return false;
 		}
-		// Persist the initial profile too, so a frontend restart while boosted
-		// cannot turn the temporary override into the user's configured values.
-		bool changed = false;
-		for (const auto& control : mGovernors)
-			changed |= Settings::getInstance()->setString(control.key, control.current);
-		if (changed)
-			Settings::getInstance()->saveFile();
+		if (horizontalSlider())
+		{
+			// Persist the initial profile too, so a frontend restart while boosted
+			// cannot turn the temporary override into the user's configured values.
+			bool changed = false;
+			for (const auto& control : mGovernors)
+				changed |= Settings::getInstance()->setString(control.key, control.current);
+			if (changed)
+				Settings::getInstance()->saveFile();
+		}
 		mWorker = std::thread(&Slider::watch, this);
 		return true;
 	}
@@ -330,7 +339,8 @@ private:
 		std::lock_guard<std::mutex> lock(mGovernorMutex);
 		for (const auto& control : mGovernors)
 		{
-			if (!control.apply(down ? "performance" : control.current))
+			const char* normal = control.key == "Governor.policy0" ? "ondemand" : "simple_ondemand";
+			if (!control.apply(down ? "performance" : (horizontalSlider() ? control.current.c_str() : normal)))
 			{
 				for (const auto& saved : mGovernors)
 					saved.apply(saved.current);

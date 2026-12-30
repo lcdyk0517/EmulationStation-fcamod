@@ -4671,8 +4671,8 @@ void GuiMenu::openDArkOSSettings()
 	if (BrickControls::available())
 		s->addEntry(_("FN SWITCH"), true, [this] { openBrickControls(); }, "iconControllers");
 	if (BrickControls::hasLights())
-		s->addEntry(BrickControls::horizontalSlider() ? _("JOYSTICK LED") : _("LIGHTING SETTINGS"), true, [this] { openBrickLighting(); }, "iconBrightnessctl");
-	else if (hasStickLed)
+		s->addEntry(BrickControls::horizontalSlider() ? _("STICK LIGHTS") : _("LIGHTING SETTINGS"), true, [this] { openBrickLighting(); }, "iconBrightnessctl");
+	if (hasStickLed && !(BrickControls::horizontalSlider() && BrickControls::hasLights()))
 		s->addEntry(_("JOYSTICK LED"), true, [this] { openJoystickLedSettings(); }, "iconBrightnessctl");
 	if (Utils::FileSystem::exists("/sys/devices/platform/power-leds"))
 		s->addEntry(_("POWER LED"), true, [this] { openPowerLedSettings(); }, "iconBrightnessctl");
@@ -5250,7 +5250,12 @@ void GuiMenu::openPerformanceSettingsGlobal()
 		return range;
 	};
 
-	auto addGovernor = [this, s](const std::string& label, const std::string& device) {
+	const bool fixedFn = BrickControls::managesGovernors() && !BrickControls::horizontalSlider();
+	if (fixedFn)
+		s->addGroup(_("GOVERNORS CONTROLLED BY FN SWITCH"));
+	auto addGovernor = [this, s, fixedFn](const std::string& label, const std::string& device) {
+		if (fixedFn)
+			return;
 		const auto control = HardwareInfo::getGovernorControl(device);
 		if (control.current.empty() || control.choices.empty())
 			return;
@@ -5267,9 +5272,11 @@ void GuiMenu::openPerformanceSettingsGlobal()
 			return;
 
 		list->setSelectedChangedCallback([this, control, previous = control.current, menu = list.get()](const std::string& value) mutable {
-			if (!BrickControls::setGovernor(control, value))
+			const bool editable = BrickControls::horizontalSlider() && BrickControls::managesGovernors();
+			if (!(editable ? BrickControls::setGovernor(control, value) : control.apply(value)))
 			{
-				menu->selectSilently(previous);
+				if (editable)
+					menu->selectSilently(previous);
 				mWindow->pushGui(new GuiMsgBox(mWindow, _("COULD NOT CHANGE GOVERNOR")));
 				return;
 			}
@@ -5817,7 +5824,8 @@ void GuiMenu::openBrickControls()
 	auto s = new GuiSettings(mWindow, _("FN SWITCH"));
 	auto action = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FN SWITCH"), false);
 	std::vector<std::pair<std::string, std::string>> actions = {
-		{ _("DISABLED"), "off" }, { _("SAVED SETTINGS / PERFORMANCE"), "performance" }
+		{ _("DISABLED"), "off" },
+		{ BrickControls::horizontalSlider() ? _("SAVED SETTINGS / PERFORMANCE") : _("ON DEMAND / PERFORMANCE"), "performance" }
 	};
 	if (BrickControls::hasLights())
 		actions.emplace_back(_("LIGHTS OFF / ON"), "lights");
@@ -5834,7 +5842,7 @@ void GuiMenu::openBrickControls()
 void GuiMenu::openBrickLighting()
 {
 	const bool rings = BrickControls::horizontalSlider();
-	auto s = new GuiSettings(mWindow, rings ? _("JOYSTICK LED") : _("LIGHTING SETTINGS"));
+	auto s = new GuiSettings(mWindow, rings ? _("STICK LIGHTS") : _("LIGHTING SETTINGS"));
 	using Choices = std::vector<std::pair<std::string, std::string>>;
 	auto addOption = [this, s](const std::string& title, const std::string& key, const Choices& choices) {
 		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
@@ -5876,6 +5884,13 @@ void GuiMenu::openBrickLighting()
 
 namespace
 {
+class StickRgbSlider : public SliderComponent
+{
+public:
+	using SliderComponent::SliderComponent;
+	void onFocusLost() override { stopRepeat(); }
+};
+
 class StickRgbSettings : public GuiSettings
 {
 public:
@@ -5889,7 +5904,7 @@ public:
 		for (int i = 0; i < 3; ++i)
 		{
 			const int shift = 16 - 8 * i;
-			auto slider = std::make_shared<SliderComponent>(window, 0.f, 255.f, 1.f);
+			auto slider = std::make_shared<StickRgbSlider>(window, 0.f, 255.f, 1.f);
 			slider->setValue((mRgb >> shift) & 255);
 			std::weak_ptr<SliderComponent> weak = slider;
 			slider->setOnValueChanged([this, shift, weak](const float& value) {

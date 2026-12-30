@@ -21,7 +21,6 @@ public:
 	std::string getSuffix() {return mSuffix; }
 
 	bool input(InputConfig* config, Input input) override;
-	void onFocusLost() override { mMoveRate = 0; }
 	void update(int deltaTime) override;
 	void render(const Transform4x4f& parentTrans) override;
 	
@@ -40,6 +39,9 @@ public:
 	// Public methods to handle AUTO state
 	void setAuto(bool autoMode);
 	bool getAuto() const;
+
+protected:
+	void stopRepeat() { mMoveRate = 0; }
 
 private:
 	void onValueChanged();
