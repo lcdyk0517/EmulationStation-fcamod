@@ -4671,8 +4671,8 @@ void GuiMenu::openDArkOSSettings()
 	if (BrickControls::available())
 		s->addEntry(_("FN SWITCH"), true, [this] { openBrickControls(); }, "iconControllers");
 	if (BrickControls::hasLights())
-		s->addEntry(_("LIGHTING SETTINGS"), true, [this] { openBrickLighting(); }, "iconBrightnessctl");
-	if (hasStickLed)
+		s->addEntry(BrickControls::horizontalSlider() ? _("JOYSTICK LED") : _("LIGHTING SETTINGS"), true, [this] { openBrickLighting(); }, "iconBrightnessctl");
+	else if (hasStickLed)
 		s->addEntry(_("JOYSTICK LED"), true, [this] { openJoystickLedSettings(); }, "iconBrightnessctl");
 	if (Utils::FileSystem::exists("/sys/devices/platform/power-leds"))
 		s->addEntry(_("POWER LED"), true, [this] { openPowerLedSettings(); }, "iconBrightnessctl");
@@ -5833,7 +5833,8 @@ void GuiMenu::openBrickControls()
 
 void GuiMenu::openBrickLighting()
 {
-	auto s = new GuiSettings(mWindow, _("LIGHTING SETTINGS"));
+	const bool rings = BrickControls::horizontalSlider();
+	auto s = new GuiSettings(mWindow, rings ? _("JOYSTICK LED") : _("LIGHTING SETTINGS"));
 	using Choices = std::vector<std::pair<std::string, std::string>>;
 	auto addOption = [this, s](const std::string& title, const std::string& key, const Choices& choices) {
 		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
@@ -5852,18 +5853,23 @@ void GuiMenu::openBrickLighting()
 	addOption(_("ANIMATION SPEED"), "BrickLedSpeed", {
 		{_("NORMAL"), "normal"}, {_("SLOW"), "slow"}, {_("FAST"), "fast"}
 	});
-	addOption(_("TOP LIGHT BAR"), "BrickLedEffect", {
+	addOption(rings ? _("RING EFFECT") : _("TOP LIGHT BAR"), rings ? "TspLedEffect" : "BrickLedEffect", {
 		{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("LIGHT WAVE"), "wave"},
 		{_("COMET TRAIL"), "comet"}, {_("SCANNER SWEEP"), "scanner"}, {_("CENTER RIPPLE"), "ripple"},
 		{_("RAINBOW FLOW"), "rainbow"}, {_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
 	});
-	addOption(_("BAR DIRECTION"), "BrickLedDirection", {
-		{_("LEFT TO RIGHT"), "forward"}, {_("RIGHT TO LEFT"), "reverse"}
-	});
-	addOption(_("BUTTON LIGHTS"), "BrickLedButtons", {
-		{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("RAINBOW FLOW"), "rainbow"},
-		{_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
-	});
+	if (rings)
+		addOption(_("RING DIRECTION"), "BrickLedDirection", {{_("NORMAL"), "forward"}, {_("REVERSED"), "reverse"}});
+	else
+	{
+		addOption(_("BAR DIRECTION"), "BrickLedDirection", {
+			{_("LEFT TO RIGHT"), "forward"}, {_("RIGHT TO LEFT"), "reverse"}
+		});
+		addOption(_("BUTTON LIGHTS"), "BrickLedButtons", {
+			{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("RAINBOW FLOW"), "rainbow"},
+			{_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
+		});
+	}
 	s->addEntry(_("LIGHT COLORS"), true, [this] { openBrickColors(); }, "iconBrightnessctl");
 	mWindow->pushGui(s);
 }
@@ -5887,6 +5893,14 @@ void GuiMenu::openBrickColors()
 
 	lights->addGroup(_("MULTICOLOR EFFECTS USE THEIR OWN COLORS"));
 	addColor(_("DEFAULT COLOR"), "BrickLedColor", "");
+	if (BrickControls::horizontalSlider())
+	{
+		addColor(_("LEFT STICK"), "TspLedLeft", _("DEFAULT COLOR"));
+		addColor(_("RIGHT STICK"), "TspLedRight", _("DEFAULT COLOR"));
+		addColor(_("LOGO LIGHT"), "TspLedLogo", _("DEFAULT COLOR"));
+		mWindow->pushGui(lights);
+		return;
+	}
 	addColor(_("TOP LIGHT BAR"), "BrickLedBar", _("DEFAULT COLOR"));
 	// Frame slots count from one. R3 precedes L3, and R2 precedes R1.
 	addColor("L3", "BrickLed.10", _("DEFAULT COLOR"));

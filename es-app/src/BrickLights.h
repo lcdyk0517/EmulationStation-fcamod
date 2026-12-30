@@ -8,10 +8,12 @@
 
 namespace BrickLights
 {
-// Top bar, R3, L3, L1, L2, R2, R1. The final nine slots are unpopulated.
-using Frame = std::array<uint8_t, 23 * 3>;
+// Both controllers take 23 slots. Brick uses the first 14 for its bar and buttons.
+constexpr int frameSlots = 23;
 constexpr int barSize = 8;
 constexpr int ledCount = 14;
+constexpr int ringSize = 11;
+using Frame = std::array<uint8_t, frameSlots * 3>;
 constexpr unsigned maxLevel = 20;
 enum class Effect { Fixed, Breathe, Wave, Comet, Scanner, Ripple, Rainbow, Aurora, Sunset };
 
@@ -30,17 +32,21 @@ inline Effect effect(const std::string& id)
 
 struct Config
 {
-	std::array<unsigned, ledCount> colors{};
+	std::array<unsigned, frameSlots> colors{};
+	bool rings = false;
 	Effect top = Effect::Fixed;
 	Effect buttons = Effect::Fixed;
 	int periodMs = 3200;
 	int brightness = 100;
 	bool reversed = false;
 
+	int count() const { return rings ? frameSlots : ledCount; }
+	bool isStrip(int i) const { return rings ? i != 0 : i < barSize; }
+
 	bool animated() const
 	{
-		for (int i = 0; i < ledCount; ++i)
-			if (colors[i] && (i < barSize ? top : buttons) != Effect::Fixed)
+		for (int i = 0; i < count(); ++i)
+			if (colors[i] && (isStrip(i) ? top : buttons) != Effect::Fixed)
 				return true;
 		return false;
 	}
@@ -73,15 +79,17 @@ inline Frame render(const Config& config, int64_t elapsedMs)
 {
 	Frame frame{};
 	const double t = (elapsedMs % config.periodMs) / static_cast<double>(config.periodMs);
-	for (int i = 0; i < ledCount; ++i)
+	const int width = config.rings ? ringSize : barSize;
+	for (int i = 0; i < config.count(); ++i)
 	{
 		unsigned rgb = config.colors[i];
 		if (!rgb) // Explicitly disabled pixels stay dark even in a color effect.
 			continue;
-		const int x = i >= barSize ? 0 : (config.reversed ? barSize - i - 1 : i);
-		const double position = x / static_cast<double>(barSize);
+		const int index = config.rings ? (i - 1) % ringSize : i;
+		const int x = !config.isStrip(i) ? 0 : (config.reversed ? width - index - 1 : index);
+		const double position = x / static_cast<double>(width);
 		double gain = 1.0;
-		switch (i < barSize ? config.top : config.buttons)
+		switch (config.isStrip(i) ? config.top : config.buttons)
 		{
 		case Effect::Fixed:
 			break;
@@ -93,15 +101,15 @@ inline Frame render(const Config& config, int64_t elapsedMs)
 			break;
 		case Effect::Comet:
 		{
-			const double tail = cycle(t - position) * barSize;
-			gain = std::max(std::exp(-tail * 0.85), std::max(0.0, 1.0 - (barSize - tail) * 1.6));
+			const double tail = cycle(t - position) * width;
+			gain = std::max(std::exp(-tail * 0.85), std::max(0.0, 1.0 - (width - tail) * 1.6));
 			break;
 		}
 		case Effect::Scanner:
-			gain = std::max(0.0, 1.0 - std::abs(x - (barSize - 1) * (1.0 - pulse(t))) / 2.2);
+			gain = std::max(0.0, 1.0 - std::abs(x - (width - 1) * (1.0 - pulse(t))) / 2.2);
 			break;
 		case Effect::Ripple:
-			gain = 0.06 + 0.94 * pulse(t - std::abs(x - 3.5) / 4.0);
+			gain = 0.06 + 0.94 * pulse(t - std::abs(x - (width - 1) * 0.5) / (width * 0.5));
 			break;
 		case Effect::Rainbow:
 			rgb = gradient(t - position, {0x140000, 0x141400, 0x001400, 0x001414, 0x000014, 0x140014});
@@ -119,12 +127,13 @@ inline Frame render(const Config& config, int64_t elapsedMs)
 		// the dimmest point, even if only one animated pixel is enabled.
 		const auto peak = std::max({rgb >> 16, (rgb >> 8) & 255, rgb & 255});
 		const auto scale = std::max(1.0 / peak, gain * config.brightness / 100);
-		// The bar and face buttons use GRB, the shoulders use RGB.
+		// TSP logo and Brick shoulders use RGB. The rings, bar and L3/R3 use GRB.
+		const bool grb = config.rings ? i != 0 : i < 10;
 		auto level = [&](int shift) {
 			return static_cast<uint8_t>(std::lround(((rgb >> shift) & 255) * scale));
 		};
-		frame[3 * i] = level(i < 10 ? 8 : 16);
-		frame[3 * i + 1] = level(i < 10 ? 16 : 8);
+		frame[3 * i] = level(grb ? 8 : 16);
+		frame[3 * i + 1] = level(grb ? 16 : 8);
 		frame[3 * i + 2] = level(0);
 	}
 	return frame;

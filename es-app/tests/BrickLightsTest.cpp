@@ -54,4 +54,33 @@ int main()
 	assert(!c.animated() && render(c, 0) == Frame{});
 	c.colors[9] = 0x140000;
 	assert(c.animated() && render(c, 0) != render(c, 1200));
+
+	static_assert(1 + 2 * ringSize == frameSlots);
+	Config tsp;
+	tsp.rings = true;
+	tsp.colors[0] = 0x140608;
+	tsp.top = Effect::Rainbow;
+	assert(!tsp.animated());
+	frame = render(tsp, 0);
+	assert(frame[0] == 20 && frame[1] == 6 && frame[2] == 8);
+	assert(std::all_of(frame.begin() + 3, frame.end(), [](int v) { return !v; }));
+
+	tsp.colors.fill(0x140608);
+	tsp.top = Effect::Fixed;
+	frame = render(tsp, 0);
+	for (int i = 1; i < frameSlots; ++i)
+		assert(frame[3*i] == 6 && frame[3*i+1] == 20 && frame[3*i+2] == 8);
+	for (auto id : {"breathe", "wave", "comet", "scanner", "ripple", "rainbow", "aurora", "sunset"})
+	{
+		tsp.top = effect(id);
+		assert(tsp.animated() && render(tsp, 0) != render(tsp, 480));
+		assert(render(tsp, 0) == render(tsp, tsp.periodMs));
+		for (int ms = 0; ms < tsp.periodMs; ms += 40)
+		{
+			auto f = render(tsp, ms);
+			assert(std::equal(f.begin(), f.begin() + 3, frame.begin()));
+			auto right = f.begin() + 3 * (1 + ringSize);
+			assert(std::equal(f.begin() + 3, right, right, f.end()));
+		}
+	}
 }

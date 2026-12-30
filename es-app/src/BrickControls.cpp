@@ -71,11 +71,24 @@ BrickLights::Config readLights()
 	auto settings = Settings::getInstance();
 	Config config;
 	const auto base = readColor("BrickLedColor", 0x000014);
-	const auto bar = readColor("BrickLedBar", base);
-	for (int i = 0; i < ledCount; ++i)
-		config.colors[i] = readColor("BrickLed." + std::to_string(i + 1), i < barSize ? bar : base);
-	config.top = effect(settings->getString("BrickLedEffect"));
-	config.buttons = effect(settings->getString("BrickLedButtons"));
+	config.rings = horizontalSlider();
+	if (config.rings)
+	{
+		const auto left = readColor("TspLedLeft", base);
+		const auto right = readColor("TspLedRight", base);
+		config.colors[0] = readColor("TspLedLogo", base);
+		for (int i = 1; i < frameSlots; ++i)
+			config.colors[i] = i <= ringSize ? left : right;
+		config.top = effect(settings->getString("TspLedEffect"));
+	}
+	else
+	{
+		const auto bar = readColor("BrickLedBar", base);
+		for (int i = 0; i < ledCount; ++i)
+			config.colors[i] = readColor("BrickLed." + std::to_string(i + 1), i < barSize ? bar : base);
+		config.top = effect(settings->getString("BrickLedEffect"));
+		config.buttons = effect(settings->getString("BrickLedButtons"));
+	}
 	const auto speed = settings->getString("BrickLedSpeed");
 	config.periodMs = speed == "slow" ? 6400 : speed == "fast" ? 1600 : 3200;
 	const auto brightness = settings->getString("BrickLedBrightness");
@@ -160,7 +173,7 @@ private:
 			if (mAnimating && !mStop && !send(BrickLights::render(mConfig,
 					duration_cast<milliseconds>(Clock::now() - mStart).count())))
 			{
-				LOG(LogWarning) << "Cannot update Brick lighting";
+				LOG(LogWarning) << "Cannot update TrimUI lighting";
 				mAnimating = false;
 			}
 		}
@@ -371,7 +384,7 @@ bool available()
 	return access(node, F_OK) == 0 && access(sliderDevice(), R_OK) == 0;
 }
 
-bool hasLights() { return isBrick() && access(strip, W_OK) == 0; }
+bool hasLights() { return (isBrick() || horizontalSlider()) && access(strip, W_OK) == 0; }
 bool hasStick() { return isBrick() && access(stick, W_OK) == 0; }
 
 bool configure()
