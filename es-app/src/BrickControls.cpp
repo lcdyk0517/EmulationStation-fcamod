@@ -23,7 +23,23 @@ namespace BrickControls
 {
 namespace
 {
-constexpr auto slider = "/dev/input/by-path/platform-volume-keys-event";
+const std::string& modelName()
+{
+	static const std::string model = [] {
+		std::ifstream file("/proc/device-tree/model");
+		std::string name;
+		std::getline(file, name, '\0');
+		return name;
+	}();
+	return model;
+}
+
+const char* sliderDevice()
+{
+	return horizontalSlider() ? "/dev/input/by-path/platform-fn-keys-event"
+	                          : "/dev/input/by-path/platform-volume-keys-event";
+}
+
 constexpr auto strip = "/sys/bus/platform/devices/5018000.ledc/light";
 constexpr auto stick = "/sys/bus/platform/devices/joypad/dpad_as_stick";
 
@@ -190,7 +206,7 @@ public:
 		else if (!(action == "lights" && hasLights()) && !(action == "stick" && hasStick()))
 			return false;
 
-		mInput = open(slider, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		mInput = open(sliderDevice(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		mCancel = eventfd(0, EFD_CLOEXEC);
 		unsigned int switches = 0;
 		if (mCancel < 0 || mInput < 0 || ioctl(mInput, EVIOCGBIT(EV_SW, sizeof(switches)), &switches) < 0 ||
@@ -298,20 +314,20 @@ private:
 Slider controller;
 }
 
-static bool isBrick()
-{
-	std::ifstream model("/proc/device-tree/model");
-	std::string name;
-	return std::getline(model, name, '\0') && name == "TrimUI Brick";
-}
+static bool isBrick() { return modelName() == "TrimUI Brick"; }
+bool horizontalSlider() { return modelName() == "TrimUI Smart Pro"; }
 
 bool available()
 {
-	return isBrick() && access("/proc/device-tree/volume-keys/switch-fn", F_OK) == 0 && access(slider, R_OK) == 0;
+	if (!isBrick() && !horizontalSlider())
+		return false;
+	const char* node = horizontalSlider() ? "/proc/device-tree/fn-keys/switch-fn"
+	                                      : "/proc/device-tree/volume-keys/switch-fn";
+	return access(node, F_OK) == 0 && access(sliderDevice(), R_OK) == 0;
 }
 
 bool hasLights() { return isBrick() && access(strip, W_OK) == 0; }
-bool hasStick() { return access(stick, W_OK) == 0; }
+bool hasStick() { return isBrick() && access(stick, W_OK) == 0; }
 
 bool configure()
 {

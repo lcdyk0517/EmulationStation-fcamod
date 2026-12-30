@@ -5759,7 +5759,9 @@ void GuiMenu::openBrickControls()
 		actions.emplace_back(_("D-PAD / LEFT STICK"), "stick");
 	action->addRange(actions, Settings::getInstance()->getString("BrickFnAction"));
 	action->setSelectedChangedCallback([this](const std::string& value) { setBrickOption("BrickFnAction", value); });
-	s->addWithDescription(_("FN SWITCH"), _("UP / DOWN"), action);
+	const std::string positions = BrickControls::horizontalSlider()
+		? std::string(_("LEFT")) + " / " + _("RIGHT") : _("UP / DOWN");
+	s->addWithDescription(_("FN SWITCH"), positions, action);
 	mWindow->pushGui(s);
 }
 
