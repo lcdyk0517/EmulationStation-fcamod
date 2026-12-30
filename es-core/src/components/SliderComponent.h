@@ -21,6 +21,7 @@ public:
 	std::string getSuffix() {return mSuffix; }
 
 	bool input(InputConfig* config, Input input) override;
+	void onFocusLost() override { mMoveRate = 0; }
 	void update(int deltaTime) override;
 	void render(const Transform4x4f& parentTrans) override;
 	

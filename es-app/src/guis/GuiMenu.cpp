@@ -5882,6 +5882,8 @@ public:
 	StickRgbSettings(Window* window, const std::string& title, const std::string& key, unsigned rgb)
 		: GuiSettings(window, title), mKey(key), mRgb(rgb)
 	{
+		// SliderComponent advances held keys in update(), not in input().
+		setUpdateType(ComponentListFlags::UpdateType::UPDATE_WHEN_SELECTED);
 		addGroup(_("CUSTOM RGB"));
 		const std::string labels[] = { _("RED"), _("GREEN"), _("BLUE") };
 		for (int i = 0; i < 3; ++i)
