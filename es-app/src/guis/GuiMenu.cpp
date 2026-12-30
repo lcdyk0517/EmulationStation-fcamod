@@ -5197,26 +5197,27 @@ void GuiMenu::openPerformanceSettingsGlobal()
 	};
 
 	if (BrickControls::managesGovernors())
-		s->addGroup(_("GOVERNORS CONTROLLED BY FN SWITCH"));
+		s->addGroup(_("SAVED GOVERNORS FOR FN SWITCH"));
 	auto addGovernor = [this, s](const std::string& label, const std::string& device) {
-		if (BrickControls::managesGovernors())
-			return;
 		const auto control = HardwareInfo::getGovernorControl(device);
 		if (control.current.empty() || control.choices.empty())
 			return;
 
 		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
+		const auto configured = BrickControls::configuredGovernor(control);
 		for (const auto& name : control.choices)
-			list->add(_(name), name, name == control.current);
+			list->add(_(name), name, name == configured);
 		if (!list->hasSelection())
 			return;
 
-		list->setSelectedChangedCallback([this, control](const std::string& value) {
-			if (!control.apply(value))
+		list->setSelectedChangedCallback([this, control, previous = configured, menu = list.get()](const std::string& value) mutable {
+			if (!BrickControls::setGovernor(control, value))
 			{
+				menu->selectSilently(previous);
 				mWindow->pushGui(new GuiMsgBox(mWindow, _("COULD NOT CHANGE GOVERNOR")));
 				return;
 			}
+			previous = value;
 			if (Settings::getInstance()->setString(control.key, value))
 				Settings::getInstance()->saveFile();
 		});
@@ -5751,7 +5752,7 @@ void GuiMenu::openBrickControls()
 	auto s = new GuiSettings(mWindow, _("FN SWITCH"));
 	auto action = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FN SWITCH"), false);
 	std::vector<std::pair<std::string, std::string>> actions = {
-		{ _("DISABLED"), "off" }, { _("ON DEMAND / PERFORMANCE"), "performance" }
+		{ _("DISABLED"), "off" }, { _("SAVED SETTINGS / PERFORMANCE"), "performance" }
 	};
 	if (BrickControls::hasLights())
 		actions.emplace_back(_("LIGHTS OFF / ON"), "lights");

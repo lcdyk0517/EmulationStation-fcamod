@@ -4,6 +4,7 @@
 #include "Log.h"
 #include "Settings.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -197,8 +198,13 @@ public:
 			for (auto device : { "policy0", "gpu", "dmc" })
 			{
 				auto control = HardwareInfo::getGovernorControl(device);
-				if (!control.current.empty())
-					mGovernors.push_back(control);
+				if (control.current.empty() || control.choices.empty())
+					continue;
+				// Keep the configured value separate from the live override.
+				const auto saved = Settings::getInstance()->getString(control.key);
+				if (std::find(control.choices.begin(), control.choices.end(), saved) != control.choices.end())
+					control.current = saved;
+				mGovernors.push_back(control);
 			}
 			if (mGovernors.empty())
 				return false;
@@ -222,11 +228,44 @@ public:
 			stop();
 			return false;
 		}
+		// Persist the initial profile too, so a frontend restart while boosted
+		// cannot turn the temporary override into the user's configured values.
+		bool changed = false;
+		for (const auto& control : mGovernors)
+			changed |= Settings::getInstance()->setString(control.key, control.current);
+		if (changed)
+			Settings::getInstance()->saveFile();
 		mWorker = std::thread(&Slider::watch, this);
 		return true;
 	}
 
 	bool managesGovernors() const { return mAction == "performance"; }
+
+	std::string configuredGovernor(const HardwareInfo::GovernorControl& control)
+	{
+		std::lock_guard<std::mutex> lock(mGovernorMutex);
+		for (const auto& saved : mGovernors)
+			if (saved.key == control.key)
+				return saved.current;
+		return control.current;
+	}
+
+	bool setGovernor(const HardwareInfo::GovernorControl& control, const std::string& value)
+	{
+		std::lock_guard<std::mutex> lock(mGovernorMutex);
+		for (auto& saved : mGovernors)
+		{
+			if (saved.key != control.key)
+				continue;
+			if (std::find(saved.choices.begin(), saved.choices.end(), value) == saved.choices.end())
+				return false;
+			if (!mOverride && !saved.apply(value))
+				return false;
+			saved.current = value;
+			return true;
+		}
+		return control.apply(value);
+	}
 
 	void stop()
 	{
@@ -248,6 +287,7 @@ public:
 		mInput = mCancel = -1;
 		mAction.clear();
 		mGovernors.clear();
+		mOverride = false;
 	}
 
 private:
@@ -262,16 +302,18 @@ private:
 		if (mAction == "stick")
 			return writeFrame(stick, down ? "1" : "0", 1);
 
+		std::lock_guard<std::mutex> lock(mGovernorMutex);
 		for (const auto& control : mGovernors)
 		{
-			const char* normal = control.key == "Governor.policy0" ? "ondemand" : "simple_ondemand";
-			if (!control.apply(down ? "performance" : normal))
+			if (!control.apply(down ? "performance" : control.current))
 			{
 				for (const auto& saved : mGovernors)
 					saved.apply(saved.current);
+				mOverride = false;
 				return false;
 			}
 		}
+		mOverride = down;
 		return true;
 	}
 
@@ -298,7 +340,7 @@ private:
 					(e.type == EV_SYN && e.code == SYN_DROPPED))
 				{
 					if (!update())
-						LOG(LogWarning) << "Unable to apply Brick FN action " << mAction;
+						LOG(LogWarning) << "Unable to apply FN action " << mAction;
 					break;
 				}
 			}
@@ -306,6 +348,9 @@ private:
 	}
 
 	std::string mAction;
+	// Serialize menu edits with switches from the evdev thread.
+	std::mutex mGovernorMutex;
+	bool mOverride = false;
 	std::vector<HardwareInfo::GovernorControl> mGovernors;
 	int mInput = -1, mCancel = -1;
 	std::thread mWorker;
@@ -336,6 +381,16 @@ bool configure()
 }
 
 bool managesGovernors() { return controller.managesGovernors(); }
+
+std::string configuredGovernor(const HardwareInfo::GovernorControl& control)
+{
+	return controller.configuredGovernor(control);
+}
+
+bool setGovernor(const HardwareInfo::GovernorControl& control, const std::string& value)
+{
+	return controller.setGovernor(control, value);
+}
 
 void stop()
 {
