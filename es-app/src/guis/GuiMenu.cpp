@@ -5250,7 +5250,8 @@ void GuiMenu::openPerformanceSettingsGlobal()
 			}
 			previous = mode;
 		});
-		s->addWithDescription(_("FAN CONTROL"),
+		s->addWithDescription(_("FAN CONTROL"), TspsControls::managesFan() ?
+			_("The FN switch controls the fan. This setting applies when you reassign the switch. At 70°C the fan always runs at full speed.") :
 			_("Auto starts at 48°C and slows down after 10 s at least 4°C below a threshold. At 70°C all modes run at full speed, even Off."), fan);
 	}
 
@@ -5844,8 +5845,15 @@ void GuiMenu::openTspsControls()
 	};
 	if (TspsControls::hasLights())
 		actions.emplace_back(_("LIGHTS OFF / ON"), "lights");
+	if (TspsControls::canSwitchFan())
+		actions.emplace_back(_("FAN OFF / FULL SPEED"), "fan");
 	action->addRange(actions, Settings::getInstance()->getString("TspsFnAction"));
-	action->setSelectedChangedCallback([this](const std::string& value) { setTspsOption("TspsFnAction", value); });
+	action->setSelectedChangedCallback([this, menu = action.get()](const std::string& value) {
+		setTspsOption("TspsFnAction", value);
+		const auto selected = Settings::getInstance()->getString("TspsFnAction");
+		if (selected != value)
+			menu->selectSilently(selected.empty() ? "off" : selected);
+	});
 	const std::string positions = std::string(_("LEFT")) + " / " + _("RIGHT");
 	s->addWithDescription(_("FN SWITCH"), positions, action);
 	mWindow->pushGui(s);

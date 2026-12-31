@@ -10,6 +10,8 @@ namespace TspsControls
 	bool available();
 	bool hasLights();
 	bool hasFan();
+	bool canSwitchFan();
+	bool managesFan();
 	std::string fanMode();
 	bool setFanMode(const std::string& mode);
 	unsigned customRgb(const std::string& key);

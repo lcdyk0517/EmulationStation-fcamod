@@ -39,6 +39,7 @@ const std::string& modelName()
 constexpr auto sliderDevice = "/dev/input/by-path/platform-fn-keys-event";
 constexpr auto strip = "/sys/bus/platform/devices/2008000.ledc/light";
 constexpr auto fanModeFile = "/var/lib/darsos/tsps-fan-mode";
+constexpr auto fanOverrideFile = "/run/darsos/tsps-fan-override";
 
 bool writeExisting(const char* path, const void* data, size_t length, int flags = 0)
 {
@@ -47,6 +48,13 @@ bool writeExisting(const char* path, const void* data, size_t length, int flags 
 		return false;
 	const bool ok = write(fd, data, length) == static_cast<ssize_t>(length);
 	return close(fd) == 0 && ok;
+}
+
+// The fan service applies thermal protection to this temporary request. Leave
+// the saved profile alone, even when the switch changes during gameplay.
+bool setFanOverride(const std::string& line)
+{
+	return writeExisting(fanOverrideFile, line.data(), line.size(), O_TRUNC);
 }
 
 unsigned parseRgb(const std::string& color, unsigned fallback)
@@ -220,6 +228,11 @@ public:
 			if (mGovernors.empty())
 				return false;
 		}
+		else if (action == "fan")
+		{
+			if (!canSwitchFan())
+				return false;
+		}
 		else if (action != "lights" || !hasLights())
 			return false;
 
@@ -254,6 +267,7 @@ public:
 	}
 
 	bool managesGovernors() const { return mAction == "performance"; }
+	bool managesFan() const { return mAction == "fan"; }
 
 	std::string configuredGovernor(const HardwareInfo::GovernorControl& control)
 	{
@@ -291,6 +305,8 @@ public:
 		if (mAction == "performance")
 			for (const auto& control : mGovernors)
 				control.apply(control.current);
+		if (managesFan() && !setFanOverride("none\n"))
+			LOG(LogWarning) << "Cannot restore the saved fan profile";
 
 		if (mInput >= 0)
 			close(mInput);
@@ -311,6 +327,8 @@ private:
 		bool right = state & (1u << SW_TABLET_MODE);
 		if (mAction == "lights")
 			return lighting.onSwitch(right);
+		if (managesFan())
+			return setFanOverride(right ? "3\n" : "off\n");
 
 		std::lock_guard<std::mutex> lock(mGovernorMutex);
 		for (const auto& control : mGovernors)
@@ -335,14 +353,16 @@ private:
 			int n = poll(fds, 2, -1);
 			if (n < 0 && errno == EINTR)
 				continue;
-			if (n < 0 || fds[1].revents || !(fds[0].revents & POLLIN))
+			if (n >= 0 && fds[1].revents)
 				return;
+			if (n < 0 || !(fds[0].revents & POLLIN))
+				break;
 			input_event events[16];
 			ssize_t bytes = read(mInput, events, sizeof(events));
 			if (bytes < 0 && (errno == EAGAIN || errno == EINTR))
 				continue;
 			if (bytes <= 0)
-				return;
+				break;
 			for (ssize_t i = 0; i < bytes / static_cast<ssize_t>(sizeof(input_event)); ++i)
 			{
 				const auto& e = events[i];
@@ -355,6 +375,9 @@ private:
 				}
 			}
 		}
+		// An unplugged or failed input device must not leave the fan forced off.
+		if (managesFan() && !setFanOverride("none\n"))
+			LOG(LogWarning) << "Cannot release the fan after losing the FN switch";
 	}
 
 	std::string mAction;
@@ -380,6 +403,8 @@ bool available()
 bool hasLights() { return isSmartProS() && access(strip, W_OK) == 0; }
 
 bool hasFan() { return isSmartProS() && access(fanModeFile, R_OK | W_OK) == 0; }
+
+bool canSwitchFan() { return hasFan() && access(fanOverrideFile, W_OK) == 0; }
 
 static bool validFanMode(const std::string& mode)
 {
@@ -439,6 +464,8 @@ bool configure()
 }
 
 bool managesGovernors() { return controller.managesGovernors(); }
+
+bool managesFan() { return controller.managesFan(); }
 
 std::string configuredGovernor(const HardwareInfo::GovernorControl& control)
 {
