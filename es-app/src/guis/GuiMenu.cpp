@@ -5237,7 +5237,7 @@ void GuiMenu::openPerformanceSettingsGlobal()
 	{
 		auto fan = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FAN CONTROL"), false);
 		std::vector<std::pair<std::string, std::string>> modes = {{_("AUTO"), "auto"}};
-		for (int speed = 1; speed <= 5; ++speed)
+		for (int speed = 1; speed <= 3; ++speed)
 			modes.emplace_back(Utils::String::format(_("SPEED %i").c_str(), speed), std::to_string(speed));
 		modes.emplace_back(_("OFF"), "off");
 		fan->addRange(modes, TspsControls::fanMode());

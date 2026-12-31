@@ -381,20 +381,24 @@ bool hasLights() { return isSmartProS() && access(strip, W_OK) == 0; }
 
 bool hasFan() { return isSmartProS() && access(fanModeFile, R_OK | W_OK) == 0; }
 
+static bool validFanMode(const std::string& mode)
+{
+	return mode == "auto" || mode == "off" || mode == "1" || mode == "2" || mode == "3";
+}
+
 std::string fanMode()
 {
 	std::ifstream file(fanModeFile);
 	std::string mode;
 	std::getline(file, mode);
-	return mode;
+	return validFanMode(mode) ? mode : "auto";
 }
 
 bool setFanMode(const std::string& mode)
 {
 	// Keep the file's owner and group. The fan service reads it even while ES
 	// is suspended for gameplay and applies its own over-temperature override.
-	if (!hasFan() || (mode != "auto" && mode != "off" &&
-		!(mode.size() == 1 && mode[0] >= '1' && mode[0] <= '5')))
+	if (!hasFan() || !validFanMode(mode))
 		return false;
 	const auto line = mode + "\n";
 	return writeExisting(fanModeFile, line.data(), line.size(), O_TRUNC);
