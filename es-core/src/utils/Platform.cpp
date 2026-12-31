@@ -1,4 +1,5 @@
 #include "Platform.h"
+#include "KmsHandoff.h"
 
 #include <SDL_events.h>
 
@@ -227,6 +228,7 @@ namespace Utils
 
 			case QuitMode::SHUTDOWN:
 			case QuitMode::FAST_SHUTDOWN:
+				KmsHandoff::prepare(KmsHandoff::Screen::Shutdown);
 				Scripting::fireEvent("quit", "shutdown");
 				Scripting::fireEvent("shutdown");
 				break;

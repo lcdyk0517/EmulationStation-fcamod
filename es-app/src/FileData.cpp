@@ -1,4 +1,5 @@
 #include "FileData.h"
+#include "KmsHandoff.h"
 #include "romm/RommPlaySessions.h"
 #include "romm/RommSaves.h"
 #include "guis/GuiRommSaves.h"
@@ -689,6 +690,8 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
 	VolumeControl::getInstance()->deinit();
 
 	bool hideWindow = Settings::getInstance()->getBool("HideWindow");
+	if (hideWindow)
+		KmsHandoff::prepare(KmsHandoff::Screen::Launch);
 	window->deinit(hideWindow);
 	
 	const std::string rom = Utils::FileSystem::getEscapedPath(getPath());

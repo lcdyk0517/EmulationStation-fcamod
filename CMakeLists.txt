@@ -468,6 +468,14 @@ if(CEC)
   endif()
 endif()
 
+# The A527 image supplies the same device-tree panel reader as SDL.
+if(DARSOS_PANEL_DIR)
+    pkg_check_modules(HANDOFF REQUIRED IMPORTED_TARGET libdrm libpng)
+    include_directories("${DARSOS_PANEL_DIR}")
+    add_definitions(-DDARSOS_KMS_HANDOFF)
+    list(APPEND COMMON_LIBRARIES PkgConfig::HANDOFF)
+endif()
+
 #add ALSA for Linux
 if(${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     LIST(APPEND COMMON_LIBRARIES

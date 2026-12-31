@@ -9,6 +9,7 @@
 #include "math/Vector2i.h"
 #include "resources/ResourceManager.h"
 #include "ImageIO.h"
+#include "KmsHandoff.h"
 #include "Log.h"
 #include "Settings.h"
 #include "utils/StringUtil.h"
@@ -276,6 +277,7 @@ namespace Renderer
 		}
 
 		createContext();
+		KmsHandoff::capture(sdlWindow);
 		setIcon();
 		setSwapInterval();
 		swapBuffers();
