@@ -162,6 +162,7 @@ set(CORE_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/src/HttpReq.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/GifAnimation.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/ImageIO.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/src/KmsHandoff.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/InputConfig.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/InputManager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/src/GunManager.cpp

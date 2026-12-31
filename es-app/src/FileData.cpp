@@ -1,4 +1,5 @@
 #include "FileData.h"
+#include "KmsHandoff.h"
 #include "romm/RommPlaySessions.h"
 #include "romm/RommSaves.h"
 #include "guis/GuiRommSaves.h"
@@ -690,6 +691,9 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
 
 	bool hideWindow = Settings::getInstance()->getBool("HideWindow");
 	window->deinit(hideWindow);
+	KmsHandoff launchScreen;
+	if (hideWindow)
+		launchScreen.show(KmsHandoff::Launch);
 	
 	const std::string rom = Utils::FileSystem::getEscapedPath(getPath());
 	const std::string basename = Utils::FileSystem::getStem(getPath());
@@ -716,6 +720,7 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
 	
 	Romm::setGameRunning(true); // RomM background work waits while the game runs
 	int exitCode = process.run();
+	launchScreen.release();
 	Romm::setGameRunning(false);
 	
 	// Resume watchers when returning to ES

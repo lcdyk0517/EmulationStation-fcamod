@@ -468,6 +468,12 @@ if(CEC)
   endif()
 endif()
 
+if(DARSOS_A133_KMS)
+    pkg_check_modules(HANDOFF REQUIRED IMPORTED_TARGET libdrm libpng)
+    add_definitions(-DDARSOS_A133_KMS)
+    list(APPEND COMMON_LIBRARIES PkgConfig::HANDOFF)
+endif()
+
 #add ALSA for Linux
 if(${CMAKE_SYSTEM_NAME} MATCHES "Linux")
     LIST(APPEND COMMON_LIBRARIES

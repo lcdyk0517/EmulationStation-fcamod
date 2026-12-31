@@ -1,4 +1,5 @@
 #include "Platform.h"
+#include "KmsHandoff.h"
 
 #include <SDL_events.h>
 
@@ -270,10 +271,14 @@ namespace Utils
 				break;
 			case QuitMode::SHUTDOWN:
 			case QuitMode::FAST_SHUTDOWN:
+			{
+				KmsHandoff shutdownScreen;
+				shutdownScreen.show(KmsHandoff::Shutdown);
 				LOG(LogInfo) << "Shutting system down";
 				touch("/tmp/es-shutdown");
 				runShutdownCommand();
 				break;
+			}
 			}
 		}
 
