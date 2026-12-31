@@ -9,6 +9,9 @@
 #include "guis/GuiDetectDevice.h"
 #include "guis/GuiGeneralScreensaverOptions.h"
 #include "IdleDisplay.h"
+#include "TspsControls.h"
+#include <cstdlib>
+#include <fstream>
 #include "PanelSettings.h"
 #include "guis/GuiMsgBox.h"
 #include "guis/GuiScraperStart.h"
@@ -4667,16 +4670,20 @@ void GuiMenu::openDArkOSSettings()
 	    Utils::FileSystem::exists("/sys/devices/platform/rk3562-joystick") ||
 	    Utils::FileSystem::exists("/usr/local/bin/ogage"))
 		s->addEntry(_("INPUT CONTROL"), true, [this] { openInputControl(); }, "iconControllers");
-	if (hasStickLed)
+	if (TspsControls::available())
+		s->addEntry(_("FN SWITCH"), true, [this] { openTspsControls(); }, "iconControllers");
+	if (TspsControls::hasLights())
+		s->addEntry(_("STICK LIGHTS"), true, [this] { openTspsLighting(); }, "iconBrightnessctl");
+	else if (hasStickLed)
 		s->addEntry(_("JOYSTICK LED"), true, [this] { openJoystickLedSettings(); }, "iconBrightnessctl");
 	if (Utils::FileSystem::exists("/sys/devices/platform/power-leds"))
 		s->addEntry(_("POWER LED"), true, [this] { openPowerLedSettings(); }, "iconBrightnessctl");
 	if (Utils::FileSystem::exists("/usr/local/bin/batteryplus"))
 		s->addEntry(_("BATTERYPLUS"), true, [this] { openBatteryPlusSettings(); }, "iconSystem");
-	if (hasFan && Utils::FileSystem::exists("/usr/local/bin/fanctl"))
+	if (hasFan && !TspsControls::isSmartProS() && Utils::FileSystem::exists("/usr/local/bin/fanctl"))
 		s->addEntry(_("FAN CONTROL"), true, [this] { openFanSettings(); }, "iconAdvanced");
 	if (!HardwareInfo::getCpuAvailableFreqs().empty() ||
-	    HardwareInfo::hasGpuFreqControl() || HardwareInfo::hasDmcFreqControl())
+	    HardwareInfo::hasGpuFreqControl() || HardwareInfo::hasDmcFreqControl() || TspsControls::hasFan())
 		s->addEntry(_("PERFORMANCE SETTINGS"), true, [this] { openPerformanceSettingsGlobal(); }, "iconAdvanced");
 	if (Utils::FileSystem::exists("/sys/block/zram0"))
 		s->addEntry(_("ZRAM"), true, [this] { openZramSettings(); }, "iconSystem");
@@ -5168,9 +5175,84 @@ void GuiMenu::openZramSettings()
 	mWindow->pushGui(s);
 }
 
+namespace
+{
+// The headline follows the kernel. Only explicit input edits the saved profile.
+class FnGovernorList : public OptionListComponent<std::string>
+{
+public:
+	FnGovernorList(Window* window, const std::string& label, const HardwareInfo::GovernorControl& control)
+		: OptionListComponent<std::string>(window, label, false), mNode(control.node),
+		  mKey(control.key), mSaved(TspsControls::configuredGovernor(control)),
+		  mLabel(std::make_shared<MultiLineMenuEntry>(window, Utils::String::toUpper(label), savedText())) {}
+
+	std::shared_ptr<MultiLineMenuEntry> label() const { return mLabel; }
+
+	bool input(InputConfig* config, Input event) override
+	{
+		// Successive D-pad edits must advance from the last saved choice, even
+		// when the switch keeps the hardware in performance mode.
+		if (event.value && (config->isMappedLike("left", event) || config->isMappedLike("right", event)))
+			selectSilently(Settings::getInstance()->getString(mKey));
+		return OptionListComponent<std::string>::input(config, event);
+	}
+
+	void update(int deltaTime) override
+	{
+		mElapsed += deltaTime;
+		if (mElapsed >= 200)
+		{
+			mElapsed = 0;
+			const auto saved = Settings::getInstance()->getString(mKey);
+			if (saved != mSaved)
+			{
+				mSaved = saved;
+				mLabel->setDescription(savedText());
+			}
+			std::string live;
+			std::ifstream node(mNode);
+			if (node >> live && live != getSelected())
+				selectSilently(live);
+		}
+		OptionListComponent<std::string>::update(deltaTime);
+	}
+
+private:
+	std::string savedText() const
+	{
+		return std::string(_("SAVED PROFILE")) + "  " + _(mSaved);
+	}
+
+	std::string mNode, mKey, mSaved;
+	std::shared_ptr<MultiLineMenuEntry> mLabel;
+	int mElapsed = 0;
+};
+}
+
 void GuiMenu::openPerformanceSettingsGlobal()
 {
 	auto s = new GuiSettings(mWindow, _("PERFORMANCE SETTINGS"));
+
+	if (TspsControls::hasFan())
+	{
+		auto fan = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FAN CONTROL"), false);
+		std::vector<std::pair<std::string, std::string>> modes = {{_("AUTO"), "auto"}};
+		for (int speed = 1; speed <= 5; ++speed)
+			modes.emplace_back(Utils::String::format(_("SPEED %i").c_str(), speed), std::to_string(speed));
+		modes.emplace_back(_("OFF"), "off");
+		fan->addRange(modes, TspsControls::fanMode());
+		fan->setSelectedChangedCallback([this, menu = fan.get(), previous = fan->getSelected()](const std::string& mode) mutable {
+			if (!TspsControls::setFanMode(mode))
+			{
+				menu->selectSilently(previous);
+				mWindow->pushGui(new GuiMsgBox(mWindow, _("COULD NOT SAVE FAN SETTING")));
+				return;
+			}
+			previous = mode;
+		});
+		s->addWithDescription(_("FAN CONTROL"),
+			_("Auto starts at 48°C and slows down after 10 s at least 4°C below a threshold. At 70°C all modes run at full speed, even Off."), fan);
+	}
 
 	auto cpuRange = [](const std::vector<int>& cpus) {
 		std::string range;
@@ -5196,22 +5278,40 @@ void GuiMenu::openPerformanceSettingsGlobal()
 		if (control.current.empty() || control.choices.empty())
 			return;
 
-		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
+		std::shared_ptr<FnGovernorList> fn;
+		std::shared_ptr<OptionListComponent<std::string>> list;
+		if (TspsControls::managesGovernors())
+			list = fn = std::make_shared<FnGovernorList>(mWindow, label, control);
+		else
+			list = std::make_shared<OptionListComponent<std::string>>(mWindow, label, false);
 		for (const auto& name : control.choices)
 			list->add(_(name), name, name == control.current);
 		if (!list->hasSelection())
 			return;
 
-		list->setSelectedChangedCallback([this, control](const std::string& value) {
-			if (!control.apply(value))
+		list->setSelectedChangedCallback([this, control, previous = control.current, menu = list.get()](const std::string& value) mutable {
+			const bool editable = TspsControls::managesGovernors();
+			if (!(editable ? TspsControls::setGovernor(control, value) : control.apply(value)))
 			{
+				if (editable)
+					menu->selectSilently(previous);
 				mWindow->pushGui(new GuiMsgBox(mWindow, _("COULD NOT CHANGE GOVERNOR")));
 				return;
 			}
+			previous = value;
 			if (Settings::getInstance()->setString(control.key, value))
 				Settings::getInstance()->saveFile();
 		});
-		s->addWithLabel(label, list);
+		if (fn)
+		{
+			ComponentListRow row;
+			row.addElement(fn->label(), true);
+			row.addElement(list, false);
+			s->addRow(row);
+			s->setUpdateType(ComponentListFlags::UpdateType::UPDATE_ALWAYS);
+		}
+		else
+			s->addWithLabel(label, list);
 	};
 
 	const auto clusters = HardwareInfo::getCpuClusters();
@@ -5366,10 +5466,14 @@ void GuiMenu::openPerformanceSettingsGlobal()
 			auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, _("DMC MAX FREQ"), false);
 			const std::string current = HardwareInfo::getDmcMaxFreq();
 
+			const bool tsps = TspsControls::isSmartProS();
 			bool found = false;
 			for (const auto& freq : dmcFreqs)
 			{
-				const std::string label = std::to_string(atoi(freq.c_str()) / 1000000) + " MHz";
+				const auto hz = std::strtoul(freq.c_str(), nullptr, 10);
+				std::string label = std::to_string((hz + (tsps ? 500000 : 0)) / 1000000) + " MHz";
+				if (tsps && hz > 1200000000UL)
+					label += " (" + std::string(_("OVERCLOCK")) + ")";
 				list->add(label, freq, freq == current);
 				if (freq == current)
 					found = true;
@@ -5713,6 +5817,164 @@ void GuiMenu::openPowerLedSettings()
 	mWindow->pushGui(s);
 }
 
+void GuiMenu::setTspsOption(const std::string& key, const std::string& value)
+{
+	auto settings = Settings::getInstance();
+	const auto previous = settings->getString(key);
+	if (!settings->setString(key, value))
+		return;
+	if (!TspsControls::configure())
+	{
+		settings->setString(key, previous);
+		TspsControls::configure();
+		mWindow->pushGui(new GuiMsgBox(mWindow, key == "TspsFnAction" ?
+			_("COULD NOT APPLY FN SWITCH") : _("COULD NOT APPLY LIGHTING")));
+		return;
+	}
+	settings->saveFile();
+}
+
+void GuiMenu::openTspsControls()
+{
+	auto s = new GuiSettings(mWindow, _("FN SWITCH"));
+	auto action = std::make_shared<OptionListComponent<std::string>>(mWindow, _("FN SWITCH"), false);
+	std::vector<std::pair<std::string, std::string>> actions = {
+		{ _("DISABLED"), "off" },
+		{ _("SAVED SETTINGS / PERFORMANCE"), "performance" }
+	};
+	if (TspsControls::hasLights())
+		actions.emplace_back(_("LIGHTS OFF / ON"), "lights");
+	action->addRange(actions, Settings::getInstance()->getString("TspsFnAction"));
+	action->setSelectedChangedCallback([this](const std::string& value) { setTspsOption("TspsFnAction", value); });
+	const std::string positions = std::string(_("LEFT")) + " / " + _("RIGHT");
+	s->addWithDescription(_("FN SWITCH"), positions, action);
+	mWindow->pushGui(s);
+}
+
+void GuiMenu::openTspsLighting()
+{
+	auto s = new GuiSettings(mWindow, _("STICK LIGHTS"));
+	using Choices = std::vector<std::pair<std::string, std::string>>;
+	auto addOption = [this, s](const std::string& title, const std::string& key, const Choices& choices) {
+		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
+		list->addRange(choices, Settings::getInstance()->getString(key));
+		list->setSelectedChangedCallback([this, key](const std::string& value) { setTspsOption(key, value); });
+		s->addWithLabel(title, list);
+	};
+	if (TspsControls::available() && Settings::getInstance()->getString("TspsFnAction") == "lights")
+		s->addGroup(_("LIGHTS CONTROLLED BY FN SWITCH"));
+	else
+		addOption(_("LED LIGHTING"), "TspsLedPower", {{_("OFF"), "off"}, {_("ON"), "on"}});
+
+	addOption(_("LED BRIGHTNESS"), "TspsLedBrightness", {
+		{"100%", "100"}, {"75%", "75"}, {"50%", "50"}, {"25%", "25"}
+	});
+	addOption(_("ANIMATION SPEED"), "TspsLedSpeed", {
+		{_("NORMAL"), "normal"}, {_("SLOW"), "slow"}, {_("FAST"), "fast"}
+	});
+	addOption(_("RING EFFECT"), "TspsLedEffect", {
+		{_("STEADY LIGHT"), "fixed"}, {_("BREATHING"), "breathe"}, {_("LIGHT WAVE"), "wave"},
+		{_("COMET TRAIL"), "comet"}, {_("SCANNER SWEEP"), "scanner"}, {_("CENTER RIPPLE"), "ripple"},
+		{_("RAINBOW FLOW"), "rainbow"}, {_("POLAR LIGHTS"), "aurora"}, {_("SUNSET GLOW"), "sunset"}
+	});
+	addOption(_("RING DIRECTION"), "TspsLedDirection", {{_("NORMAL"), "forward"}, {_("REVERSED"), "reverse"}});
+	s->addEntry(_("LIGHT COLORS"), true, [this] { openTspsColors(); }, "iconBrightnessctl");
+	mWindow->pushGui(s);
+}
+
+namespace
+{
+class StickRgbSlider : public SliderComponent
+{
+public:
+	using SliderComponent::SliderComponent;
+	void onFocusLost() override { stopRepeat(); }
+};
+
+class StickRgbSettings : public GuiSettings
+{
+public:
+	StickRgbSettings(Window* window, const std::string& title, const std::string& key, unsigned rgb)
+		: GuiSettings(window, title), mKey(key), mRgb(rgb)
+	{
+		// SliderComponent advances held keys in update(), not in input().
+		setUpdateType(ComponentListFlags::UpdateType::UPDATE_WHEN_SELECTED);
+		addGroup(_("CUSTOM RGB"));
+		const std::string labels[] = { _("RED"), _("GREEN"), _("BLUE") };
+		for (int i = 0; i < 3; ++i)
+		{
+			const int shift = 16 - 8 * i;
+			auto slider = std::make_shared<StickRgbSlider>(window, 0.f, 255.f, 1.f);
+			slider->setValue((mRgb >> shift) & 255);
+			std::weak_ptr<SliderComponent> weak = slider;
+			slider->setOnValueChanged([this, shift, weak](const float& value) {
+				const auto next = (mRgb & ~(255u << shift)) | (static_cast<unsigned>(Math::round(value)) << shift);
+				if (next == mRgb)
+					return;
+				if (TspsControls::previewRgb(mKey, next))
+					mRgb = next;
+				else
+				{
+					if (auto item = weak.lock())
+						item->setValue((mRgb >> shift) & 255);
+					mWindow->displayNotificationMessage(_("COULD NOT APPLY LIGHTING"));
+				}
+			});
+			addWithLabel(labels[i], slider);
+		}
+	}
+
+	// Start closes the whole menu stack without calling GuiSettings::save().
+	// Flush once on exit instead of writing the card on every slider tick.
+	~StickRgbSettings() override { Settings::getInstance()->saveFile(); }
+
+private:
+	std::string mKey;
+	unsigned mRgb;
+};
+}
+
+void GuiMenu::openTspsColors()
+{
+	auto lights = new GuiSettings(mWindow, _("LIGHT COLORS"));
+	auto addColor = [this, lights](const std::string& title, const std::string& key, const std::string& inherit) {
+		std::vector<std::pair<std::string, std::string>> colors = {
+			{_("BLUE"), "000014"}, {_("RED"), "140000"}, {_("ORANGE"), "140600"},
+			{_("YELLOW"), "141400"}, {_("GREEN"), "001400"}, {_("CYAN"), "001414"},
+			{_("PURPLE"), "0a0014"}, {_("PINK"), "140008"}, {_("WHITE"), "0a0a0a"}, {_("OFF"), "000000"}
+		};
+		if (!inherit.empty())
+			colors.insert(colors.begin(), {inherit, ""});
+		colors.emplace_back(_("CUSTOM RGB"), "custom");
+		auto list = std::make_shared<OptionListComponent<std::string>>(mWindow, title, false);
+		list->addRange(colors, Settings::getInstance()->getString(key));
+		list->setSelectedChangedCallback([this, key, title](const std::string& value) {
+			if (value != "custom")
+				return setTspsOption(key, value);
+			const auto rgb = TspsControls::customRgb(key);
+			auto settings = Settings::getInstance();
+			const auto previous = settings->getString(key);
+			settings->setString(key, value);
+			if (!TspsControls::previewRgb(key, rgb))
+			{
+				settings->setString(key, previous);
+				TspsControls::configure();
+				mWindow->displayNotificationMessage(_("COULD NOT APPLY LIGHTING"));
+				return;
+			}
+			mWindow->pushGui(new StickRgbSettings(mWindow, title, key, rgb));
+		});
+		lights->addWithLabel(title, list);
+	};
+
+	lights->addGroup(_("MULTICOLOR EFFECTS USE THEIR OWN COLORS"));
+	addColor(_("SHARED COLOR"), "TspsLedColor", "");
+	addColor(_("LEFT STICK"), "TspsLedLeft", _("USE SHARED COLOR"));
+	addColor(_("RIGHT STICK"), "TspsLedRight", _("USE SHARED COLOR"));
+	addColor(_("LOGO LIGHT"), "TspsLedLogo", _("USE SHARED COLOR"));
+	mWindow->pushGui(lights);
+}
+
 void GuiMenu::openInputControl()
 {
 	auto s = new GuiSettings(mWindow, _("INPUT CONTROL"));
@@ -5803,7 +6065,7 @@ void GuiMenu::openGlobalHotkeys()
 	};
 
 	const bool useDraft = g_hotkeyDraft.valid;
-	const bool hasFan = Utils::FileSystem::exists("/sys/devices/platform/pwm-fan");
+	const bool hasFan = !TspsControls::isSmartProS() && Utils::FileSystem::exists("/sys/devices/platform/pwm-fan");
 
 	std::string hotkeyVal = pick(useDraft, g_hotkeyDraft.hotkey, confValue("HOTKEY", "BTN_MODE"));
 	std::string volVal = pick(useDraft, g_hotkeyDraft.volAxis,

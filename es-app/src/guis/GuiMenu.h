@@ -61,6 +61,10 @@ private:
         void openJoystickSettings();
         void openGlobalHotkeys();
         void openInputControl();
+        void openTspsControls();
+        void openTspsLighting();
+        void openTspsColors();
+        void setTspsOption(const std::string& key, const std::string& value);
         void openPerformanceSettingsGlobal();
         void openZramSettings();
         void openSdCardSettings();

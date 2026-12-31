@@ -40,6 +40,9 @@ public:
 	void setAuto(bool autoMode);
 	bool getAuto() const;
 
+protected:
+	void stopRepeat() { mMoveRate = 0; }
+
 private:
 	void onValueChanged();
 	void sayValue();
