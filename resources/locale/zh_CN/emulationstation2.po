@@ -8742,3 +8742,6 @@ msgstr "秒"
 
 msgid "MINUTES"
 msgstr "分钟"
+
+msgid "COULD NOT SET TIME ZONE"
+msgstr "无法设置时区"

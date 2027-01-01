@@ -89,6 +89,8 @@
 #include <array>
 #include <memory>
 #include <sstream>
+#include <cstdlib>
+#include <ctime>
 #include <cstdio>
 #endif
 
@@ -1420,6 +1422,52 @@ void GuiMenu::openSystemSettings()
 		}
 	});
 
+#if defined(DARSOS_A133_KMS) || defined(DARSOS_KMS_HANDOFF)
+	// Debian's system timezone is authoritative, including external changes.
+	const auto currentZone = getShOutput("/usr/bin/timedatectl show -p Timezone --value");
+	if (!currentZone.empty())
+	{
+		auto zones = std::make_shared<OptionListComponent<std::string>>(window, _("SELECT YOUR TIME ZONE"), false);
+		std::istringstream lines(getShOutput("/usr/bin/timedatectl list-timezones --no-pager"));
+		std::string zone;
+		while (std::getline(lines, zone))
+		{
+			if (!zone.empty() && zone.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/+_-") == std::string::npos)
+				zones->add(zone, zone, zone == currentZone);
+		}
+		if (!zones->hasSelection())
+			zones->add(currentZone, currentZone, true);
+
+		// Preview the default only on entry into Chinese. A manual selection
+		// in the same dialog wins, and merely opening the dialog writes nothing.
+		auto chinese = [](const std::string& lang) {
+			return lang == "zh-CN" || lang == "zh_CN" || lang == "zh-TW" || lang == "zh_TW";
+		};
+		if (!chinese(language))
+		{
+			auto manual = std::make_shared<std::string>(currentZone);
+			zones->setSelectedChangedCallback([manual](const std::string& value) { *manual = value; });
+			language_choice->setSelectedChangedCallback([zones, chinese, manual](const std::string& lang) {
+				zones->selectSilently(chinese(lang) ? "Asia/Shanghai" : *manual);
+			});
+		}
+		s->addWithLabel(_("TIME ZONE"), zones);
+		s->addSaveFunc([zones, currentZone, window] {
+			const auto selected = zones->getSelected();
+			if (selected == currentZone)
+				return;
+
+			// Only values enumerated above can differ from currentZone.
+			if (std::system(("/usr/bin/sudo -n /usr/bin/timedatectl set-timezone " + selected).c_str()) != 0)
+			{
+				window->displayNotificationMessage(_("COULD NOT SET TIME ZONE"));
+				return;
+			}
+			tzset();
+			SystemConf::getInstance()->set("system.timezone", selected);
+		});
+	}
+#else
 	// Timezone
 	if (ApiSystem::getInstance()->isScriptingSupported(ApiSystem::ScriptId::TIMEZONES))
 	{
@@ -1478,6 +1526,7 @@ void GuiMenu::openSystemSettings()
 			SystemConf::getInstance()->set("system.timezone", selectedTimezone);
 		});
 	}
+#endif
 
 	// Clock time format (14:42 or 2:42 pm)
 	s->addSwitch(_("SHOW CLOCK IN 12-HOUR FORMAT"), "ClockMode12", true);

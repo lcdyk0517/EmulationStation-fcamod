@@ -5381,3 +5381,6 @@ msgstr "秒"
 
 msgid "MINUTES"
 msgstr "分鐘"
+
+msgid "COULD NOT SET TIME ZONE"
+msgstr "無法設定時區"

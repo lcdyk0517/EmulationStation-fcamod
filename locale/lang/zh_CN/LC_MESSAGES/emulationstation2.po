@@ -8679,3 +8679,6 @@ msgstr ""
 #~ msgctxt "game_options"
 #~ msgid "Joystick"
 #~ msgstr "摇杆"
+
+msgid "COULD NOT SET TIME ZONE"
+msgstr "无法设置时区"
