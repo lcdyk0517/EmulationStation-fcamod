@@ -386,10 +386,10 @@ HttpReq::~HttpReq()
 
 HttpReq::Status HttpReq::status()
 {
+	// Another request can dispatch our completion on the shared multi handle.
+	std::unique_lock<std::mutex> lock(mMutex);
 	if (mStatus == REQ_IN_PROGRESS)
 	{
-		std::unique_lock<std::mutex> lock(mMutex);
-
 		int handle_count;
 		CURLMcode merr = curl_multi_perform(s_multi_handle, &handle_count);
 		if (merr != CURLM_OK && merr != CURLM_CALL_MULTI_PERFORM)
@@ -423,7 +423,7 @@ HttpReq::Status HttpReq::status()
 				}
 				else if (msg->data.result == CURLE_OK)
 				{
-					int http_status_code;
+					long http_status_code = 0;
 					curl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE, &http_status_code);					
 
 					if (http_status_code < 200 || http_status_code > 299)
@@ -601,7 +601,7 @@ size_t HttpReq::header_callback(char *buffer, size_t size, size_t nitems, void *
 {
 	HttpReq* request = ((HttpReq*)userdata);
 
-	std::string data = Utils::String::trim(buffer);
+	std::string data = Utils::String::trim(std::string(buffer, size * nitems));
 	if (!data.empty() && !Utils::String::startsWith(data, "HTTP/"))
 	{
 		auto splitPost = data.find(":");

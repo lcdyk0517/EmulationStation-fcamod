@@ -114,7 +114,10 @@ Font::Font(int size, const std::string& path, bool menuScaling) : mSize(size), m
 	// Determine maximum ASCII glyph height without creating textures.
 	for (unsigned int i = 32; i < 128; i++)
 	{
-		FT_Face face = getFaceForChar(i);
+		// Keep the primary font's missing-glyph height for DEL. Looking up
+		// this control code in every fallback loads the entire CJK font set
+		// for each size. The printable range already opened face zero.
+		FT_Face face = i == 0x7f ? mFaceCache.at(0)->face : getFaceForChar(i);
 		if (face && !FT_Load_Char(face, i, FT_LOAD_RENDER))
 			mMaxGlyphHeight = std::max(mMaxGlyphHeight, static_cast<int>(face->glyph->bitmap.rows));
 	}
