@@ -471,6 +471,8 @@ endif()
 if(DARSOS_A133_KMS)
     pkg_check_modules(HANDOFF REQUIRED IMPORTED_TARGET libdrm libpng)
     add_definitions(-DDARSOS_A133_KMS)
+    # HttpReq loads libcurl.so.4 on first use. Keep the headers at build time.
+    list(REMOVE_ITEM COMMON_LIBRARIES ${CURL_LIBRARIES})
     list(APPEND COMMON_LIBRARIES PkgConfig::HANDOFF)
 endif()
 

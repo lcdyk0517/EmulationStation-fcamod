@@ -19,7 +19,66 @@
 #include <mutex>
 static std::mutex mMutex;
 
+#ifdef DARSOS_A133_KMS
+// The system curl brings in the networking stack even for an offline menu.
+// Resolve all entry points together before exposing the shared multi handle.
+namespace {
+struct CurlApi
+{
+	void* library = SDL_LoadObject("libcurl.so.4");
+
+	template<typename T>
+	T load(const char* name) const
+	{
+		return library ? reinterpret_cast<T>(SDL_LoadFunction(library, name)) : nullptr;
+	}
+
+	decltype(&curl_easy_cleanup) easy_cleanup = load<decltype(easy_cleanup)>("curl_easy_cleanup");
+	decltype(&curl_easy_getinfo) easy_getinfo = load<decltype(easy_getinfo)>("curl_easy_getinfo");
+	decltype(&curl_easy_init) easy_init = load<decltype(easy_init)>("curl_easy_init");
+	decltype(&curl_easy_setopt) easy_setopt = load<decltype(easy_setopt)>("curl_easy_setopt");
+	decltype(&curl_easy_strerror) easy_strerror = load<decltype(easy_strerror)>("curl_easy_strerror");
+	decltype(&curl_multi_add_handle) multi_add_handle = load<decltype(multi_add_handle)>("curl_multi_add_handle");
+	decltype(&curl_multi_info_read) multi_info_read = load<decltype(multi_info_read)>("curl_multi_info_read");
+	decltype(&curl_multi_init) multi_init = load<decltype(multi_init)>("curl_multi_init");
+	decltype(&curl_multi_perform) multi_perform = load<decltype(multi_perform)>("curl_multi_perform");
+	decltype(&curl_multi_remove_handle) multi_remove_handle = load<decltype(multi_remove_handle)>("curl_multi_remove_handle");
+	decltype(&curl_multi_strerror) multi_strerror = load<decltype(multi_strerror)>("curl_multi_strerror");
+	decltype(&curl_slist_append) slist_append = load<decltype(slist_append)>("curl_slist_append");
+
+	bool ready() const
+	{
+		return easy_cleanup && easy_getinfo && easy_init && easy_setopt && easy_strerror &&
+			multi_add_handle && multi_info_read && multi_init && multi_perform &&
+			multi_remove_handle && multi_strerror && slist_append;
+	}
+};
+
+// Like the shared multi handle, the library stays loaded for the process lifetime.
+const CurlApi& curlApi()
+{
+	static const CurlApi api;
+	return api;
+}
+}
+
+#define curl_easy_cleanup curlApi().easy_cleanup
+#define curl_easy_getinfo curlApi().easy_getinfo
+#define curl_easy_init curlApi().easy_init
+#define curl_easy_setopt curlApi().easy_setopt
+#define curl_easy_strerror curlApi().easy_strerror
+#define curl_multi_add_handle curlApi().multi_add_handle
+#define curl_multi_info_read curlApi().multi_info_read
+#define curl_multi_init curlApi().multi_init
+#define curl_multi_perform curlApi().multi_perform
+#define curl_multi_remove_handle curlApi().multi_remove_handle
+#define curl_multi_strerror curlApi().multi_strerror
+#define curl_slist_append curlApi().slist_append
+
+CURLM* HttpReq::s_multi_handle = nullptr;
+#else
 CURLM* HttpReq::s_multi_handle = curl_multi_init();
+#endif
 
 std::map<CURL*, HttpReq*> HttpReq::s_requests;
 
@@ -135,6 +194,19 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
 	mFilePath = outputFilename;
 	mPosition = -1;
 	mPercent = -1;	
+#ifdef DARSOS_A133_KMS
+	static std::once_flag init;
+	std::call_once(init, [] {
+		if (curlApi().ready())
+			s_multi_handle = curl_multi_init();
+	});
+	if (!s_multi_handle)
+	{
+		mStatus = REQ_IO_ERROR;
+		onError("Unable to initialize system libcurl");
+		return;
+	}
+#endif
 	mHandle = curl_easy_init();
 
 	if(mHandle == NULL)
@@ -386,10 +458,10 @@ HttpReq::~HttpReq()
 
 HttpReq::Status HttpReq::status()
 {
+	// Another request can dispatch our completion on the shared multi handle.
+	std::unique_lock<std::mutex> lock(mMutex);
 	if (mStatus == REQ_IN_PROGRESS)
 	{
-		std::unique_lock<std::mutex> lock(mMutex);
-
 		int handle_count;
 		CURLMcode merr = curl_multi_perform(s_multi_handle, &handle_count);
 		if (merr != CURLM_OK && merr != CURLM_CALL_MULTI_PERFORM)
@@ -423,7 +495,7 @@ HttpReq::Status HttpReq::status()
 				}
 				else if (msg->data.result == CURLE_OK)
 				{
-					int http_status_code;
+					long http_status_code = 0;
 					curl_easy_getinfo(msg->easy_handle, CURLINFO_RESPONSE_CODE, &http_status_code);					
 
 					if (http_status_code < 200 || http_status_code > 299)
@@ -601,7 +673,7 @@ size_t HttpReq::header_callback(char *buffer, size_t size, size_t nitems, void *
 {
 	HttpReq* request = ((HttpReq*)userdata);
 
-	std::string data = Utils::String::trim(buffer);
+	std::string data = Utils::String::trim(std::string(buffer, size * nitems));
 	if (!data.empty() && !Utils::String::startsWith(data, "HTTP/"))
 	{
 		auto splitPost = data.find(":");

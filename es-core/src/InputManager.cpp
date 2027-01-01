@@ -856,7 +856,8 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
 			std::string addedDeviceName;
 			bool isWheel = false;
 			int deviceIndex = ev.jdevice.which;
-			if (deviceIndex < 0 || deviceIndex >= SDL_NumJoysticks())
+			const int count = SDL_NumJoysticks();
+			if (deviceIndex < 0 || deviceIndex >= count)
 			{
 				LOG(LogWarning) << "SDL_JOYDEVICEADDED : stale device index " << deviceIndex << ", event ignored";
 				return false;
@@ -869,8 +870,20 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
 				return false;
 			}
 			
-			auto it = std::find_if(mInputConfigs.cbegin(), mInputConfigs.cend(), [id](const std::pair<SDL_JoystickID, InputConfig*>& t) { return t.second != nullptr && t.second->getDeviceId() == id; });
-			if (it == mInputConfigs.cend())
+			auto it = mInputConfigs.find(id);
+#ifdef __linux__
+			// SDL queues an add event for each pad already opened during init.
+			// Avoid closing live handles and restarting SDL for that same set.
+			if (it != mInputConfigs.end() && it->second &&
+				it->second->getDeviceIndex() == deviceIndex &&
+				count == getNumJoysticks())
+			{
+				auto joy = mJoysticks.find(id);
+				if (joy != mJoysticks.end() && SDL_JoystickGetAttached(joy->second))
+					return false;
+			}
+#endif
+			if (it == mInputConfigs.end() || !it->second)
 			{
 				const char* addedName = SDL_JoystickNameForIndex(deviceIndex);
 				if (addedName != nullptr)

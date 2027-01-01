@@ -4,6 +4,7 @@
 
 #include "PlatformId.h"
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -116,7 +117,8 @@ public:
 	static bool IsManufacturerSupported;
 	static bool hasDirtySystems();
 	static void deleteSystems();
-	static bool loadConfig(Window* window = nullptr); //Load the system config file at getConfigPath(). Returns true if no errors were encountered. An example will be written if the file doesn't exist.	
+	// The optional callback runs on the caller while workers scan without a progress UI.
+	static bool loadConfig(Window* window = nullptr, const std::function<void()>& duringScan = {});
 	static std::string getConfigPath();
 	
 	int getIndexDirectoryDepth();

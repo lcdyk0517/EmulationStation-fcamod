@@ -53,8 +53,8 @@ namespace Utils
 		bool isRunning() { return mRunning; }
 
 	private:
-		bool mRunning;
-		bool mWaiting;
+		std::atomic<bool> mRunning;
+		std::atomic<bool> mWaiting;
 
 		struct WorkEntry
 		{

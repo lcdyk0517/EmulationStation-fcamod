@@ -60,6 +60,7 @@
 #include <thread>
 #include "ZaparooSupport.h"
 #include "utils/ThreadPool.h"
+#include <functional>
 
 #ifdef WIN32
 #include <Windows.h>
@@ -336,13 +337,13 @@ bool verifyHomeFolderExists()
 }
 
 // Returns true if everything is OK,
-bool loadSystemConfigFile(Window* window, const char** errorString)
+bool loadSystemConfigFile(Window* window, const char** errorString, const std::function<void()>& duringScan)
 {
 	*errorString = NULL;
 
 	StopWatch stopWatch("loadSystemConfigFile :", LogDebug);
 
-	if(!SystemData::loadConfig(window))
+	if (!SystemData::loadConfig(window, duringScan))
 	{
 		LOG(LogError) << "Error while parsing systems configuration file!";
 		*errorString = "IT LOOKS LIKE YOUR SYSTEMS CONFIGURATION FILE HAS NOT BEEN SET UP OR IS INVALID. YOU'LL NEED TO DO THIS BY HAND, UNFORTUNATELY.\n\n"
@@ -577,18 +578,19 @@ int main(int argc, char* argv[])
 	  	}
 #endif
 
+	// The boot CPU timer restores the default governor. An explicit user
+	// choice still takes precedence over the temporary performance policy.
+	const bool earlyBoot = SDL_GetHintBoolean("DARSOS_ES_EARLY_BOOT", SDL_FALSE);
+
 	// Threaded initializations
 	auto threadPool = new Utils::ThreadPool("main()", -3);
-	auto vlcInit = threadPool->queueWorkItem([] { VideoVlcComponent::init(); });
+	// VideoVlcComponent also initializes VLC when a theme first needs video.
+	auto vlcInit = earlyBoot ? nullptr : threadPool->queueWorkItem([] { VideoVlcComponent::init(); });
 	threadPool->queueWorkItem([] { ApiSystem::getInstance()->getIpAddress(); });
 	threadPool->queueWorkItem([] { MetaDataList::initMetadata(); });
 	threadPool->queueWorkItem([] { MameNames::init(); });
 	threadPool->queueWorkItem([] { Genres::init(); });
 	threadPool->queueWorkItem([] { HttpReq::resetCookies(); });
-
-	// The boot CPU timer restores the default governor. An explicit user
-	// choice still takes precedence over the temporary performance policy.
-	const bool earlyBoot = SDL_GetHintBoolean("DARSOS_ES_EARLY_BOOT", SDL_FALSE);
 
 	// Snapshot settings on the UI thread. Run any privileged writes alongside
 	// startup work and join them before the frontend becomes interactive.
@@ -752,7 +754,8 @@ int main(int argc, char* argv[])
 	SystemScreenSaver screensaver(&window);
 	CollectionSystemManager::init(&window);
 	
-	Zaparoo::checkZaparooEnabledAsync();
+	if (!earlyBoot)
+		Zaparoo::checkZaparooEnabledAsync();
 	PowerSaver::init();
 	InputConfig::AssignActionButtons();
 
@@ -761,8 +764,20 @@ int main(int argc, char* argv[])
 	
 	threadPool->waitAllExcept(vlcInit); // Wait for what's necessary for loadSystemConfigFile
 
+	// Keep SDL on the main thread. During early boot it can enumerate controllers
+	// while the already mounted game folders are scanned by the worker pool.
+	bool inputReady = false;
+	std::function<void()> duringScan;
+	if (earlyBoot)
+	{
+		duringScan = [&inputReady] {
+			InputManager::getInstance()->init();
+			inputReady = true;
+		};
+	}
+
 	const char* errorMsg = NULL;
-	if (!loadSystemConfigFile(splashScreen && splashScreenProgress ? &window : nullptr, &errorMsg))
+	if (!loadSystemConfigFile(splashScreen && splashScreenProgress ? &window : nullptr, &errorMsg, duringScan))
 	{
 		// something went terribly wrong
 		if (errorMsg == NULL)
@@ -798,8 +813,9 @@ int main(int argc, char* argv[])
 	// this makes for no delays when accessing content, but a longer startup time
 	ViewController::get()->preload();
 
-	// Initialize input
-	InputManager::getInstance()->init();
+	// Normal boot, single-threaded loading and configuration errors still need input.
+	if (!inputReady)
+		InputManager::getInstance()->init();
 	SDL_StopTextInput();
 
 	NetworkThread* nthread = new NetworkThread(&window);
@@ -825,8 +841,10 @@ int main(int argc, char* argv[])
 
 	window.closeSplashScreen();
 
-	// Create a flag in  temporary directory to signal READY state
-	ApiSystem::getInstance()->setReadyFlag();
+	// The early boot network service waits for the first actual menu frame.
+	bool reportFirstFrame = earlyBoot && !errorMsg;
+	if (!reportFirstFrame)
+		ApiSystem::getInstance()->setReadyFlag();
 
 	// Play music
 	AudioManager::getInstance()->init();
@@ -863,7 +881,6 @@ int main(int argc, char* argv[])
 	if ((BrickControls::available() || BrickControls::hasLights()) && !BrickControls::configure())
 		LOG(LogWarning) << "Cannot restore Brick controls";
 
-	bool reportFirstFrame = earlyBoot && !errorMsg;
 	bool running = true;
 
 #ifdef BATOCERA
@@ -1028,6 +1045,8 @@ int main(int argc, char* argv[])
 		{
 			reportFirstFrame = false;
 			fprintf(stderr, "ES first menu frame submitted\n");
+			ApiSystem::getInstance()->setReadyFlag();
+			Zaparoo::checkZaparooEnabledAsync();
 		}
 	}
 

@@ -36,6 +36,8 @@ bool Zaparoo::isZaparooEnabled(long defaultDelay)
 
 	HttpReqOptions options;
 	options.connectTimeout = defaultDelay;
+	// This local service is optional. Keep probe failures in the debug log.
+	options.quietErrors = true;
 	HttpReq req("http://127.0.0.1:7497/health", &options);
 
 	if (req.wait())

@@ -23,6 +23,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <functional>
+#include <atomic>
 #include "SaveStateRepository.h"
 #include "Paths.h"
 #include "SystemRandomPlaylist.h"
@@ -904,7 +905,7 @@ void SystemData::loadAdditionnalConfig(pugi::xml_node& srcSystems)
 }
 
 //creates systems from information located in a config file
-bool SystemData::loadConfig(Window* window)
+bool SystemData::loadConfig(Window* window, const std::function<void()>& duringScan)
 {
 	deleteSystems();
 	ThemeData::setDefaultTheme(nullptr);
@@ -987,7 +988,7 @@ bool SystemData::loadConfig(Window* window)
 		pThreadPool->queueWorkItem([] { CollectionSystemManager::get()->loadCollectionSystems(); });
 	}
 
-	int processedSystem = 0;
+	std::atomic<int> processedSystem{0};
 
 	for (pugi::xml_node system = systemList.child("system"); system; system = system.next_sibling("system"))
 	{
@@ -1022,13 +1023,20 @@ bool SystemData::loadConfig(Window* window)
 		{
 			pThreadPool->wait([window, &processedSystem, systemCount, &systemsNames]
 			{
-				int px = processedSystem - 1;
+				int px = processedSystem.load() - 1;
 				if (px >= 0 && px < systemsNames.size())
 					window->renderSplashScreen(systemsNames.at(px), (float)px / (float)(systemCount + 2));
 			}, 50);
 		}
 		else
+		{
+			if (duringScan)
+			{
+				pThreadPool->start();
+				duringScan();
+			}
 			pThreadPool->wait();
+		}
 
 		for (int i = 0; i < systemCount; i++)
 		{
