@@ -720,7 +720,9 @@ bool FileData::launchGame(Window* window, LaunchGameOptions options)
 	
 	Romm::setGameRunning(true); // RomM background work waits while the game runs
 	int exitCode = process.run();
-	launchScreen.release();
+	// The emulator may have disabled the CRTC. Repaint while ES restores SDL.
+	if (hideWindow)
+		launchScreen.show(KmsHandoff::Launch);
 	Romm::setGameRunning(false);
 	
 	// Resume watchers when returning to ES

@@ -1,4 +1,5 @@
 #include "CarouselComponent.h"
+#include <cmath>
 #include "Settings.h"
 #include "Log.h"
 #include "animations/LambdaAnimation.h"
@@ -902,6 +903,9 @@ void CarouselComponent::onMouseMove(int x, int y)
 	if (mPressedPoint.x() != -1 && mPressedPoint.y() != -1 && mWindow->hasMouseCapture(this))
 	{
 		mPressedCursor = -1;
+		const int itemCount = static_cast<int>(mEntries.size());
+		if (itemCount < 2 || mSize.x() <= 0 || mSize.y() <= 0)
+			return;
 
 		if (isHorizontalCarousel())
 		{
@@ -926,18 +930,11 @@ void CarouselComponent::onMouseMove(int x, int y)
 			mCamOffset += (mPressedPoint.y() - y) / speed;
 		}
 
-		int itemCount = mEntries.size();
-
+		mCamOffset = std::fmod(mCamOffset, static_cast<float>(itemCount));
 		if (mCamOffset < 0)
 			mCamOffset += itemCount;
-		else if (mCamOffset >= itemCount)
-			mCamOffset = mCamOffset - (float) itemCount;
 
-		int offset = (int) Math::round(mCamOffset);
-		if (offset < 0)
-			offset += (int)itemCount;
-		else if (offset >= (int)itemCount)
-			offset -= (int)itemCount;
+		const int offset = static_cast<int>(Math::round(mCamOffset)) % itemCount;
 
 		if (mCursor != offset)
 		{

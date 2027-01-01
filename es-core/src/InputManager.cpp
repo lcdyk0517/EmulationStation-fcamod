@@ -646,6 +646,25 @@ typedef struct SDL_JoyBatteryEventX
 } SDL_JoyBatteryEventX;
 #endif
 
+bool InputManager::supportsTouchControls()
+{
+#ifdef DARSOS_A133_KMS
+	// The A133 binary is shared by all boards. Match a complete DT string.
+	static const bool b7 = [] {
+		std::ifstream compatible("/proc/device-tree/compatible", std::ios::binary);
+		std::string id;
+		while (std::getline(compatible, id, '\0'))
+			if (id == "allwinner,ceres-b7")
+				return true;
+		return false;
+	}();
+	const char* driver = SDL_GetCurrentVideoDriver();
+	return b7 && driver && SDL_strcasecmp(driver, "kmsdrm") == 0;
+#else
+	return false;
+#endif
+}
+
 bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
 {
 	bool causedEvent = false;
@@ -755,8 +774,28 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
 		window->input(getInputConfigByDevice(ev.jbutton.which), Input(ev.jbutton.which, TYPE_BUTTON, ev.jbutton.button, ev.jbutton.state == SDL_PRESSED, false));
 		return true;
 	
-	case SDL_MOUSEBUTTONDOWN:        
+	case SDL_WINDOWEVENT:
+		if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+			window->cancelTouch();
+		break;
+
+	case SDL_FINGERDOWN:
+	case SDL_FINGERMOTION:
+	case SDL_FINGERUP:
+		// Linux evdev supplies normalized coordinates and windowID 0.
+		if (!supportsTouchControls() || ev.tfinger.touchId == SDL_MOUSE_TOUCHID)
+			return false;
+		if (Settings::getInstance()->getBool("TouchControls"))
+			window->processTouch(ev.tfinger);
+		else
+			window->cancelTouch();
+		return true;
+
+	case SDL_MOUSEBUTTONDOWN:
 	case SDL_MOUSEBUTTONUP:
+		// Never replay a touch as a mouse click (unhandled clicks map to OK).
+		if (ev.button.which == SDL_TOUCH_MOUSEID && supportsTouchControls())
+			return true;
 		if (!getGunManager()->isReplacingMouse())
 			if (!window->processMouseButton(ev.button.button, ev.type == SDL_MOUSEBUTTONDOWN, ev.button.x, ev.button.y))
 				window->input(getInputConfigByDevice(DEVICE_MOUSE), Input(DEVICE_MOUSE, TYPE_BUTTON, ev.button.button, ev.type == SDL_MOUSEBUTTONDOWN, false));
@@ -764,6 +803,8 @@ bool InputManager::parseEvent(const SDL_Event& ev, Window* window)
 		return true;
 
 	case SDL_MOUSEMOTION:
+		if (ev.motion.which == SDL_TOUCH_MOUSEID && supportsTouchControls())
+			return true;
 #if !WIN32
 	  if (!Utils::Platform::isBuildroot() || ev.motion.which == SDL_TOUCH_MOUSEID)
 #endif

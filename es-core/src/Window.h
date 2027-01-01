@@ -10,6 +10,7 @@
 #include <memory>
 #include <functional>
 
+struct SDL_TouchFingerEvent;
 class FileData;
 class Font;
 class GuiComponent;
@@ -102,6 +103,10 @@ public:
 	bool isCalibratingGun() { return mCalibrationText != nullptr; }
 	void setGunCalibrationState(bool isCalibrating);
 
+	// Direct SDL touch uses the same hit targets as the mouse.
+	void processTouch(const SDL_TouchFingerEvent& finger);
+	void cancelTouch();
+
 	// Mouse management
 	void processMouseMove(int x, int y, bool touchScreen);
 	void processMouseWheel(int delta);	
@@ -187,6 +192,13 @@ private:
 
 	std::shared_ptr<TextureResource> mGunAimTexture;
 	std::shared_ptr<TextureResource> mMouseCursorTexture;
+
+	struct Touch
+	{
+		enum Phase { Idle, Edge, Pressed, Dragging, Consumed } phase = Idle;
+		Sint64 device = 0, finger = 0;
+		int x = 0, y = 0;
+	} mTouch;
 
 	GuiComponent* mMouseCapture;
 	Vector2i	  mLastMousePoint;

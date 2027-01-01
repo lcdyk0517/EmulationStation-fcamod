@@ -1260,8 +1260,18 @@ void ImageGridComponent<T>::ensureVisibleTileExist()
 
 	if (!hasGroups()) // with groups, mTotalHeight is computed by computeLayout()
 	{
-		int totalCols = Math::max(0, mEntries.size() - 1) / dimOpposite;
-		mTotalHeight = Math::max(0.0f, (float) (isVertical() ? tileDistance.y() : tileDistance.x()) * (totalCols - 1));
+		const int lines = 1 + (static_cast<int>(mEntries.size()) - 1) / dimOpposite;
+		const float pitch = isVertical() ? tileDistance.y() : tileDistance.x();
+		if (mCenterSelection == CenterSelection::NEVER)
+		{
+			// Drag up to the last visible row, including partial rows.
+			const float view = isVertical() ? mSize.y() - mPadding.y() - mPadding.w()
+			                                : mSize.x() - mPadding.x() - mPadding.z();
+			const float gap = isVertical() ? mMargin.y() : mMargin.x();
+			mTotalHeight = Math::max(0.0f, lines * pitch - gap - view);
+		}
+		else
+			mTotalHeight = Math::max(0.0f, pitch * (lines - 2));
 	}
 
 	Vector2f startPosition = mTileSize / 2;
@@ -1575,7 +1585,7 @@ void ImageGridComponent<T>::update(int deltaTime)
 {
 	GuiComponent::update(deltaTime);
 
-	if (mTimeHoldingButton >= 0)
+	if (mTimeHoldingButton >= 0 && mWindow->hasMouseCapture(this))
 	{
 		mTimeHoldingButton += deltaTime;
 
@@ -2552,6 +2562,10 @@ bool ImageGridComponent<T>::hitTest(int x, int y, Transform4x4f& parentTransform
 {
 	auto ret = GuiComponent::hitTest(x, y, parentTransform, pResult);
 
+	// Preloaded tiles outside the viewport are clipped during rendering.
+	if (!this->isMouseOver())
+		x = y = -1;
+
 	Transform4x4f trans = parentTransform * getTransform();
 	
 	trans.translate(isVertical() ? 0 : -mCameraOffset, isVertical() ? -mCameraOffset : 0);
@@ -2618,6 +2632,8 @@ bool ImageGridComponent<T>::onMouseClick(int button, bool pressed, int x, int y)
 		if (pressed)
 		{
 			mPressedCursor = -1;
+			if (!this->isMouseOver())
+				return false;
 
 			std::shared_ptr<GridTileComponent> hotTile;
 
@@ -2708,7 +2724,7 @@ bool ImageGridComponent<T>::onMouseClick(int button, bool pressed, int x, int y)
 			auto dragging = mIsDragging;
 			mIsDragging = false;
 
-			if (!dragging && btnDownCursor == mCursor)
+			if (!dragging && btnDownCursor >= 0 && btnDownCursor == mCursor)
 				InputManager::getInstance()->sendMouseClick(mWindow, 1);
 		}
 

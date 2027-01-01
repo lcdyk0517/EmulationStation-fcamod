@@ -16,7 +16,7 @@
 namespace
 {
 	// The Smart Pro kernel rotates its logical 1280x720 output with G2D.
-	// All four A133 devices therefore consume landscape pixels directly.
+	// Use logical KMS coordinates on landscape and square panels alike.
 	bool draw(const char* path, uint32_t* dst, unsigned width, unsigned height)
 	{
 		png_image png{};
@@ -66,7 +66,8 @@ namespace
 
 		auto& mode = panel->modes[0];
 		const unsigned w = mode.hdisplay, h = mode.vdisplay;
-		if (!((w == 640 && h == 480) || (w == 1024 && h == 768) || (w == 1280 && h == 720)))
+		if (!((w == 640 && h == 480) || (w == 720 && h == 720) ||
+		      (w == 1024 && h == 768) || (w == 1280 && h == 720)))
 			return false;
 		uint32_t handles[4]{}, pitches[4]{}, offsets[4]{}, fb = 0;
 		uint64_t size = 0, offset = 0;

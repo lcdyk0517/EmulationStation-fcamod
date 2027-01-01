@@ -9523,3 +9523,12 @@ msgstr "秒"
 
 msgid "MINUTES"
 msgstr "分钟"
+
+msgid "COULD NOT SET TIME ZONE"
+msgstr "无法设置时区"
+
+msgid "TOUCH CONTROLS"
+msgstr "触摸操作"
+
+msgid "EmulationStation only. Use the buttons to re-enable touch."
+msgstr "仅限 ES。关闭后可用实体按键重新开启。"

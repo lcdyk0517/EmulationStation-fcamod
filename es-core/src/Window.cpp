@@ -17,6 +17,7 @@
 #include "LocaleES.h"
 #include "AudioManager.h"
 #include <SDL_events.h>
+#include <cmath>
 #include "ThemeData.h"
 #include <mutex>
 #include "components/AsyncNotificationComponent.h"
@@ -67,6 +68,7 @@ Window::~Window()
 
 void Window::pushGui(GuiComponent* gui)
 {
+	cancelTouch();
 	resetMenuBackgroundShader();
 
 	if (mGuiStack.size() > 0)
@@ -86,6 +88,8 @@ void Window::removeGui(GuiComponent* gui)
 {
 	resetMenuBackgroundShader();
 
+	if (mMouseCapture == gui || peekGui() == gui)
+		cancelTouch();
 	if (mMouseCapture == gui)
 		mMouseCapture = nullptr;
 
@@ -201,6 +205,7 @@ void Window::reactivateGui()
 
 void Window::deinit(bool deinitRenderer)
 {
+	cancelTouch();
 	IdleDisplay::reset();
 	resetMenuBackgroundShader();
 
@@ -229,6 +234,9 @@ void Window::textInput(const char* text)
 
 void Window::input(InputConfig* config, Input input)
 {
+	if (input.value && input.device != DEVICE_MOUSE)
+		cancelTouch();
+
 	if (IdleDisplay::consumeWake(input))
 	{
 		cancelScreenSaver();
@@ -462,6 +470,20 @@ void Window::processSongTitleNotifications()
 
 void Window::update(int deltaTime)
 {
+	// SDL2 removes an unplugged device without emitting FINGERUP.
+	if (mTouch.phase != Touch::Idle)
+	{
+		bool present = false;
+		for (int i = 0; i < SDL_GetNumTouchDevices(); ++i)
+			if (SDL_GetTouchDevice(i) == mTouch.device)
+			{
+				present = SDL_GetNumTouchFingers(mTouch.device) > 0;
+				break;
+			}
+		if (!present)
+			cancelTouch();
+	}
+
 	TextureResource::cleanupVRAM();
 
 	if (mLastShowCursor >= 0)
@@ -1407,6 +1429,135 @@ std::vector<GuiComponent*> Window::hitTest(int x, int y)
 		mHelp->hitTest(x, y, trans, &ret);
 
 	return ret;
+}
+
+void Window::cancelTouch()
+{
+	if (mTouch.phase == Touch::Pressed || mTouch.phase == Touch::Dragging)
+		releaseMouseCapture();
+	mTouch.phase = Touch::Idle;
+}
+
+void Window::processTouch(const SDL_TouchFingerEvent& finger)
+{
+	const int width = Renderer::getWindowWidth();
+	const int height = Renderer::getWindowHeight();
+	if (width < 2 || height < 2 || !std::isfinite(finger.x) || !std::isfinite(finger.y))
+	{
+		cancelTouch();
+		return;
+	}
+
+	// Use the physical coordinates expected by processMouseButton/Move.
+	auto pixel = [](float position, int extent) {
+		return static_cast<int>(std::round(std::max(0.0f, std::min(1.0f, position)) * (extent - 1)));
+	};
+	const int x = pixel(finger.x, width);
+	const int y = pixel(finger.y, height);
+	const int size = std::min(width, height);
+	const int edge = std::max(16, size / 20);
+	const int slop = std::max(6, size / 60);
+
+	// Ignore all contacts after a multi-finger gesture until the panel clears.
+	if (mTouch.phase == Touch::Consumed)
+		return;
+
+	if (finger.type == SDL_FINGERDOWN)
+	{
+		if (mTouch.phase != Touch::Idle)
+		{
+			cancelTouch();
+			mTouch.phase = Touch::Consumed;
+			hitTest(-1, -1);
+			return;
+		}
+		const bool blanked = IdleDisplay::blanked();
+		IdleDisplay::reset();
+		mTouch.device = finger.touchId;
+		if (cancelScreenSaver() || blanked || !peekGui() || mMouseCapture)
+		{
+			mTouch.phase = Touch::Consumed;
+			return;
+		}
+
+		mTouch.finger = finger.fingerId;
+		mTouch.x = x;
+		mTouch.y = y;
+
+		// Defer edge presses so a back swipe cannot first activate a row.
+		if (x < edge || (y < edge && getGuiStackSize() == 1))
+		{
+			mTouch.phase = Touch::Edge;
+			return;
+		}
+
+		mTouch.phase = Touch::Pressed;
+		processMouseButton(SDL_BUTTON_LEFT, true, x, y);
+		// Help prompts and the outside of a dialog act on press.
+		if (!mMouseCapture)
+		{
+			mTouch.phase = Touch::Consumed;
+			hitTest(-1, -1);
+		}
+		return;
+	}
+
+	if (mTouch.phase == Touch::Idle || mTouch.device != finger.touchId || mTouch.finger != finger.fingerId)
+		return;
+
+	IdleDisplay::reset();
+	if (cancelScreenSaver())
+	{
+		cancelTouch();
+		return;
+	}
+
+	const int dx = x - mTouch.x;
+	const int dy = y - mTouch.y;
+	const bool moved = std::max(std::abs(dx), std::abs(dy)) >= slop;
+	if (mTouch.phase == Touch::Edge)
+	{
+		if (finger.type != SDL_FINGERUP)
+			return;
+
+		mTouch.phase = Touch::Idle;
+		if (moved)
+		{
+			const int threshold = size / 8;
+			auto manager = InputManager::getInstance();
+			if (mTouch.x < edge && dx >= threshold && dx > 2 * std::abs(dy))
+				manager->sendMouseClick(this, SDL_BUTTON_RIGHT);
+			else if (mTouch.y < edge && dy >= threshold && dy > 2 * std::abs(dx) && getGuiStackSize() == 1)
+			{
+				auto keyboard = manager->getInputConfigByDevice(DEVICE_KEYBOARD);
+				Input start;
+				if (keyboard && keyboard->getInputByName("start", &start))
+				{
+					start.value = 1;
+					input(keyboard, start);
+					start.value = 0;
+					input(keyboard, start);
+				}
+			}
+			return;
+		}
+
+		// An ordinary tap near the bezel still reaches its original target.
+		processMouseButton(SDL_BUTTON_LEFT, true, mTouch.x, mTouch.y);
+	}
+	else if (moved || mTouch.phase == Touch::Dragging)
+	{
+		mTouch.phase = Touch::Dragging;
+		processMouseMove(x, y, true);
+	}
+
+	if (finger.type == SDL_FINGERUP)
+	{
+		mTouch.phase = Touch::Idle;
+		if (mMouseCapture)
+			processMouseButton(SDL_BUTTON_LEFT, false, x, y);
+		hitTest(-1, -1);
+	}
 }
 
 void Window::processMouseWheel(int delta)

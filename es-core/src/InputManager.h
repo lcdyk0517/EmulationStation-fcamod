@@ -33,6 +33,7 @@ class InputManager
 {
 public:
 	static InputManager* getInstance();
+	static bool supportsTouchControls();
 
 	virtual ~InputManager();
 

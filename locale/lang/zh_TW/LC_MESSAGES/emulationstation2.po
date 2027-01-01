@@ -2342,7 +2342,7 @@ msgid "DISPLAY MODE"
 msgstr ""
 
 msgid "INPUT CONTROL"
-msgstr ""
+msgstr "輸入控制"
 
 msgid "JOYSTICK LED"
 msgstr ""
@@ -5312,3 +5312,12 @@ msgstr ""
 
 #~ msgid "HAS MEDIAS"
 #~ msgstr "含有媒體"
+
+msgid "COULD NOT SET TIME ZONE"
+msgstr "無法設定時區"
+
+msgid "TOUCH CONTROLS"
+msgstr "觸控操作"
+
+msgid "EmulationStation only. Use the buttons to re-enable touch."
+msgstr "僅限 ES。關閉後可用實體按鍵重新開啟。"

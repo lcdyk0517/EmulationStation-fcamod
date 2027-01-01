@@ -638,6 +638,7 @@ bool ComponentList::onMouseClick(int button, bool pressed, int x, int y)
 	{
 		if (pressed)
 		{
+			mPressedRow = -1;
 			if (mHotRow >= 0)
 			{
 				float camOffset = mCameraOffset;
@@ -662,7 +663,7 @@ bool ComponentList::onMouseClick(int button, bool pressed, int x, int y)
 			auto dragging = mIsDragging;
 			mIsDragging = false;
 
-			if (!dragging && row == mHotRow && mCursor == row)
+			if (!dragging && row >= 0 && row == mHotRow && mCursor == row)
 				InputManager::getInstance()->sendMouseClick(mWindow, 1);				
 		}
 

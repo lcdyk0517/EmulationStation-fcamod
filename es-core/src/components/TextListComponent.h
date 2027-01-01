@@ -499,7 +499,7 @@ bool TextListComponent<T>::input(InputConfig* config, Input input)
 template <typename T>
 void TextListComponent<T>::update(int deltaTime)
 {
-	if (mTimeHoldingButton >= 0)
+	if (mTimeHoldingButton >= 0 && mWindow->hasMouseCapture(this))
 	{
 		mTimeHoldingButton += deltaTime;
 
@@ -879,7 +879,7 @@ bool TextListComponent<T>::onMouseClick(int button, bool pressed, int x, int y)
 			mPressedPoint = Vector2i(-1, -1);
 			mTimeHoldingButton = -1;
 
-			if (row == mHotRow && mCursor == row)
+			if (row >= 0 && row == mHotRow && mCursor == row)
 				InputManager::getInstance()->sendMouseClick(mWindow, 1);
 		}
 
