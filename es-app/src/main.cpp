@@ -27,6 +27,10 @@
 #include "SystemScreenSaver.h"
 #include <SDL_events.h>
 #include <SDL_main.h>
+#include <SDL_hints.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 #include <SDL_timer.h>
 #include <iostream>
 #include <fstream>
@@ -582,11 +586,18 @@ int main(int argc, char* argv[])
 	threadPool->queueWorkItem([] { Genres::init(); });
 	threadPool->queueWorkItem([] { HttpReq::resetCookies(); });
 
+	// The boot CPU timer restores the default governor. An explicit user
+	// choice still takes precedence over the temporary performance policy.
+	const bool earlyBoot = SDL_GetHintBoolean("DARSOS_ES_EARLY_BOOT", SDL_FALSE);
+
 	// Snapshot settings on the UI thread. Run any privileged writes alongside
 	// startup work and join them before the frontend becomes interactive.
-	auto restoreGovernor = [threadPool](const std::string& device) {
+	auto restoreGovernor = [threadPool, earlyBoot](const std::string& device) {
 		const auto control = HardwareInfo::getGovernorControl(device);
 		auto value = Settings::getInstance()->getString(control.key);
+		if (earlyBoot && value.empty() && control.current == "performance" &&
+			device.compare(0, 6, "policy") == 0)
+			return;
 		if (value.empty() && IdleDisplay::available())
 		{
 			const std::string preferred = device == "dmc" ? "sunxi_actmon" :
@@ -672,7 +683,31 @@ int main(int argc, char* argv[])
 			system(("sudo -n env HOME=" + home + " /usr/local/bin/gamma -r " + std::to_string(gr) + " -g " + std::to_string(gg) + " -b " + std::to_string(gb)).c_str());
 	}
 
-	SdCardControl::applyRomsModeOnStartup();
+	if (!earlyBoot)
+		SdCardControl::applyRomsModeOnStartup();
+
+#ifdef __linux__
+	// devtmpfs creates these nodes before udev grants the frontend access.
+	// Keep loading metadata in parallel and wait only at the SDL boundary.
+	if (earlyBoot)
+	{
+		const char* card = SDL_getenv("DARSOS_ES_DRM_CARD");
+		const char* render = SDL_getenv("DARSOS_ES_RENDER_NODE");
+		const auto start = SDL_GetTicks();
+		auto pending = [](const char* path) {
+			return path && *path && ::access(path, R_OK | W_OK) != 0;
+		};
+		while (pending(card) || pending(render))
+		{
+			if (SDL_GetTicks() - start >= 3000)
+			{
+				LOG(LogError) << "Timed out waiting for DRM access to " << (pending(card) ? card : render);
+				return 1;
+			}
+			SDL_Delay(10);
+		}
+	}
+#endif
 
 	Window window;
 	ViewController::init(&window);
@@ -687,7 +722,26 @@ int main(int argc, char* argv[])
 
 	Renderer::setWindowResizable(false);
 
-	bool splashScreen = Settings::getInstance()->getBool("SplashScreen");
+#ifdef __linux__
+	if (earlyBoot)
+	{
+		// Fonts and GLES can initialize alongside the mounts. Bypass the ES
+		// file cache here because a missing marker is only temporary.
+		const auto start = SDL_GetTicks();
+		while (::access("/run/darsos-es-storage-ready", F_OK) != 0)
+		{
+			if (SDL_GetTicks() - start >= 15000)
+			{
+				LOG(LogError) << "Timed out waiting for ES storage";
+				window.deinit();
+				return 1;
+			}
+			SDL_Delay(20);
+		}
+		SdCardControl::applyRomsModeOnStartup();
+	}
+#endif
+	bool splashScreen = !earlyBoot && Settings::getInstance()->getBool("SplashScreen");
 	bool splashScreenProgress = Settings::getInstance()->getBool("SplashScreenProgress");
 
 	if (splashScreen)
@@ -809,6 +863,7 @@ int main(int argc, char* argv[])
 	if ((BrickControls::available() || BrickControls::hasLights()) && !BrickControls::configure())
 		LOG(LogWarning) << "Cannot restore Brick controls";
 
+	bool reportFirstFrame = earlyBoot && !errorMsg;
 	bool running = true;
 
 #ifdef BATOCERA
@@ -968,7 +1023,12 @@ int main(int argc, char* argv[])
 			}
 		}
 
-		Renderer::swapBuffers();		
+		Renderer::swapBuffers();
+		if (reportFirstFrame)
+		{
+			reportFirstFrame = false;
+			fprintf(stderr, "ES first menu frame submitted\n");
+		}
 	}
 
 	if (Utils::Platform::isFastShutdown())

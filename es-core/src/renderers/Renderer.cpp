@@ -144,7 +144,7 @@ namespace Renderer
 
 	} // setIcon
 
-	static bool createWindow()
+	static bool createWindow(bool& keepBootImage)
 	{
 		LOG(LogInfo) << "Creating window...";
 
@@ -284,7 +284,9 @@ namespace Renderer
 		createContext();
 		setIcon();
 		setSwapInterval();
-		swapBuffers();
+		keepBootImage = keepBootImage && SDL_strcasecmp(SDL_GetCurrentVideoDriver(), "KMSDRM") == 0;
+		if (!keepBootImage)
+			swapBuffers();
 
 #if WIN32
 		if (windowFlags & SDL_WINDOW_BORDERLESS)
@@ -562,11 +564,17 @@ namespace Renderer
 
 	bool init()
 	{
-		if (!createWindow())
+		// The KMS splash keeps scanning out until the first real frame.
+		// Recreated windows (e.g. after a game) use normal swaps.
+		static bool firstWindow = true;
+		bool keepBootImage = firstWindow && SDL_GetHintBoolean("DARSOS_ES_EARLY_BOOT", SDL_FALSE);
+		if (!createWindow(keepBootImage))
 			return false;
 
+		firstWindow = false;
 		updateProjection();
-		swapBuffers();
+		if (!keepBootImage)
+			swapBuffers();
 		return true;
 	}
 

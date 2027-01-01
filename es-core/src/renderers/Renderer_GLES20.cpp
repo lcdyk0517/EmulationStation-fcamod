@@ -652,6 +652,8 @@ namespace Renderer
 		setupVertexBuffer();
 
 		GL_CHECK_ERROR(glClearColor(0.0f, 0.0f, 0.0f, isTransparentWindow() ? 0.0f : 1.0f));
+		if (SDL_GetHintBoolean("DARSOS_ES_EARLY_BOOT", SDL_FALSE))
+			GL_CHECK_ERROR(glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT));
 
 #if OPENGL_EXTENSIONS
 		GL_CHECK_ERROR(glActiveTexture_(GL_TEXTURE0));
