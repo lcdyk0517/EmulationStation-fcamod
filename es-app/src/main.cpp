@@ -603,7 +603,7 @@ int main(int argc, char* argv[])
 		if (value.empty() && IdleDisplay::available())
 		{
 			const std::string preferred = device == "dmc" ? "sunxi_actmon" :
-				device == "gpu" ? "simple_ondemand" : "schedutil";
+				device == "gpu" ? "simple_ondemand" : "ondemand";
 			if (std::find(control.choices.begin(), control.choices.end(), preferred) != control.choices.end())
 				value = preferred;
 		}
