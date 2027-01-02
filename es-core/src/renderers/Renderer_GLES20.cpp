@@ -579,7 +579,27 @@ namespace Renderer
 		if (!vendor.empty())
 			info.push_back(std::pair<std::string, std::string>("VENDOR", vendor));
 
-		const std::string renderer = glGetString(GL_RENDERER) ? (const char*)glGetString(GL_RENDERER) : "";
+		std::string renderer = glGetString(GL_RENDERER) ? (const char*)glGetString(GL_RENDERER) : "";
+#ifdef DARSOS_A33_KMS
+		// The Utgard blob omits the PP count. Only count distinct pixel
+		// processor IRQs, excluding the separate Mali_PPn_MMU lines.
+		if (renderer == "Mali-400 MP")
+		{
+			std::ifstream interrupts("/proc/interrupts");
+			std::set<char> processors;
+			std::string line;
+			while (std::getline(interrupts, line))
+			{
+				const auto pos = line.find_last_of(" \t");
+				if (pos != std::string::npos && line.size() == pos + 9 &&
+					line.compare(pos + 1, 7, "Mali_PP") == 0 &&
+					line.back() >= '0' && line.back() <= '3')
+					processors.insert(line.back());
+			}
+			if (processors.size() > 1 && processors.size() == size_t(*processors.rbegin() - '0' + 1))
+				renderer += std::to_string(processors.size());
+		}
+#endif
 		if (!renderer.empty())
 			info.push_back(std::pair<std::string, std::string>("RENDERER", renderer));
 
