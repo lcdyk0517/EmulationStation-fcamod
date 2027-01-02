@@ -1,4 +1,9 @@
+#include "UsbSsh.h"
 #include "Platform.h"
+#ifdef DARSOS_A33_KMS
+#include <fstream>
+#include <cstring>
+#endif
 #include "KmsHandoff.h"
 
 #include <SDL_events.h>
@@ -287,6 +292,36 @@ namespace Utils
 			return quitMode == QuitMode::FAST_REBOOT || quitMode == QuitMode::FAST_SHUTDOWN;
 		}
 
+#ifdef DARSOS_A33_KMS
+        std::string usbSshAddress()
+        {
+            int carrier = 0, pid = 0;
+            if (!(std::ifstream("/sys/class/net/usb0/carrier") >> carrier) || carrier != 1 ||
+                !(std::ifstream("/run/darsos-usb-sshd.pid") >> pid) || pid <= 1 ||
+                access(("/proc/" + std::to_string(pid)).c_str(), F_OK) != 0)
+                return {};
+
+            ifaddrs* list = nullptr;
+            if (getifaddrs(&list) != 0)
+                return {};
+            std::string result;
+            for (auto* it = list; it; it = it->ifa_next)
+            {
+                if (!it->ifa_addr || it->ifa_addr->sa_family != AF_INET ||
+                    std::strcmp(it->ifa_name, "usb0") != 0 ||
+                    (it->ifa_flags & (IFF_UP | IFF_RUNNING)) != (IFF_UP | IFF_RUNNING))
+                    continue;
+                const auto* addr = reinterpret_cast<const sockaddr_in*>(it->ifa_addr);
+                char text[INET_ADDRSTRLEN];
+                if (addr->sin_addr.s_addr && inet_ntop(AF_INET, &addr->sin_addr, text, sizeof(text)))
+                    result = text;
+                break;
+            }
+            freeifaddrs(list);
+            return result;
+        }
+#endif
+
 		std::string queryIPAddress()
 		{
 #ifdef DEVTEST
@@ -330,7 +365,11 @@ namespace Utils
 
 			auto isActiveInterface = [](const struct ifaddrs* interface)
 			{
-				return interface->ifa_addr != nullptr &&
+#ifdef DARSOS_A33_KMS
+                if (std::strcmp(interface->ifa_name, "usb0") == 0)
+                    return false;
+#endif
+                return interface->ifa_addr != nullptr &&
 					(interface->ifa_flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING) &&
 					(interface->ifa_flags & IFF_LOOPBACK) == 0;
 			};

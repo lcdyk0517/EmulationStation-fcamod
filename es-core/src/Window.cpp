@@ -1,3 +1,4 @@
+#include "utils/UsbSsh.h"
 #include "IdleDisplay.h"
 #include "PanelSettings.h"
 #include "Window.h"
@@ -470,6 +471,22 @@ void Window::processSongTitleNotifications()
 
 void Window::update(int deltaTime)
 {
+#ifdef DARSOS_A33_KMS
+    static int usbTimer = 0;
+    static std::string previousUsb;
+    usbTimer -= deltaTime;
+    if (usbTimer <= 0)
+    {
+        usbTimer = 1500;
+        const auto ip = Utils::Platform::usbSshAddress();
+        if (!ip.empty() && ip != previousUsb)
+        {
+            displayNotificationMessage("USB SSH  ars@" + ip, 5500);
+            fprintf(stderr, "USB SSH connected: %s\n", ip.c_str());
+        }
+        previousUsb = ip;
+    }
+#endif
 	// SDL2 removes an unplugged device without emitting FINGERUP.
 	if (mTouch.phase != Touch::Idle)
 	{

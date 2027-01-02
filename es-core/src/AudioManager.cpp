@@ -1,3 +1,6 @@
+#ifdef DARSOS_A33_KMS
+#include <sys/resource.h>
+#endif
 #include "FavoriteMusicManager.h"
 #include "AudioManager.h"
 
@@ -92,7 +95,20 @@ void AudioManager::init()
 		audioChunk = 1024;
 
 	// Open the audio device and pause
-	if (Mix_OpenAudio(audioRate, MIX_DEFAULT_FORMAT, 2, audioChunk) < 0)
+#ifdef DARSOS_A33_KMS
+    const bool a33Alsa = audioDriver && std::string(audioDriver) == "alsa";
+    if (a33Alsa)
+    {
+        audioChunk = 2048;
+        SDL_SetHint("DARSOS_ES_ALSA", "1");
+    }
+#endif
+    int audioStatus = Mix_OpenAudio(audioRate, MIX_DEFAULT_FORMAT, 2, audioChunk);
+#ifdef DARSOS_A33_KMS
+    if (a33Alsa)
+        SDL_ResetHint("DARSOS_ES_ALSA");
+#endif
+    if (audioStatus < 0)
 	{
 		mMusicVolume = 0;
 		LOG(LogError) << "MUSIC Error - Unable to open SDLMixer audio: " << SDL_GetError() << std::endl;
@@ -101,6 +117,18 @@ void AudioManager::init()
 	{
 		LOG(LogInfo) << "SDL AUDIO Initialized";
 		mInitialized = true;
+#ifdef DARSOS_A33_KMS
+        // Run on the mixer thread only. Reapply when SDL reopens audio after a game.
+        if (a33Alsa)
+            Mix_SetPostMix([](void*, Uint8*, int) {
+                static thread_local bool initialized = false;
+                if (!initialized)
+                {
+                    initialized = true;
+                    setpriority(PRIO_PROCESS, 0, -8);
+                }
+            }, nullptr);
+#endif
 
 		// Reload known sounds
 		for (unsigned int i = 0; i < sSoundVector.size(); i++)

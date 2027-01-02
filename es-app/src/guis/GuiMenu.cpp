@@ -1,3 +1,4 @@
+#include "utils/UsbSsh.h"
 #include "guis/GuiMenu.h"
 #include "guis/GuiRommSettings.h"
 #include "romm/RommConfig.h"
@@ -4673,9 +4674,46 @@ void GuiMenu::openNetworkSettings(bool selectWifiEnable)
 	mWindow->pushGui(s);
 }
 
+#ifdef DARSOS_A33_KMS
+class UsbSettings final : public GuiSettings
+{
+    std::shared_ptr<TextComponent> address;
+    int remaining = 0;
+
+public:
+    explicit UsbSettings(Window* window) : GuiSettings(window, _("dArsOS SETTINGS"))
+    {
+        address = std::make_shared<TextComponent>(window, "", Font::get(FONT_SIZE_SMALL), 0x777777FF);
+        refresh();
+        addWithLabel("USB SSH", address);
+    }
+
+    void refresh()
+    {
+        auto ip = Utils::Platform::usbSshAddress();
+        std::string text = ip.empty() ? _("NOT CONNECTED") : "ars@" + ip;
+        if (address->getValue() != text)
+            address->setText(text);
+        remaining = 1500;
+    }
+
+    void update(int deltaTime) override
+    {
+        remaining -= deltaTime;
+        if (remaining <= 0)
+            refresh();
+        GuiSettings::update(deltaTime);
+    }
+};
+#endif
+
 void GuiMenu::openDArkOSSettings()
 {
+#ifdef DARSOS_A33_KMS
+    auto s = new UsbSettings(mWindow);
+#else
 	auto s = new GuiSettings(mWindow, _("dArsOS SETTINGS"));
+#endif
 
 	// WIFI 二级菜单 (开关 / 网络 / 远程服务), 置顶
 	// 硬件能力 (console_detect -s): 摇杆灯控制方式 / 风扇.
@@ -4839,6 +4877,10 @@ void GuiMenu::openDArkOSWifiSettings()
 
 	auto addRemoteService = [this, s](const char* label, const char* service)
 	{
+#ifdef DARSOS_A33_KMS
+		if (!Utils::FileSystem::exists("/usr/local/bin/remote-services.sh"))
+			return;
+#endif
 		auto remoteSwitch = std::make_shared<SwitchComponent>(mWindow);
 		const std::string statusCmd = std::string("sudo /usr/local/bin/remote-services.sh ") +
 			service + " status 2>/dev/null";
