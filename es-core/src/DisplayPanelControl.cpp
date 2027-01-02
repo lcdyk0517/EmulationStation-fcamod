@@ -89,76 +89,49 @@ int DisplayPanelControl::checkValue(int value)
 	return value;
 }
 
+// sysfs reports a page-sized file even for a single digit. Read the
+// value directly so the 40 ms status poll does not spawn a shell.
+static int readBacklightValue(const char* path)
+{
+	auto file = std::fopen(path, "r");
+	if (!file)
+		return -1;
+
+	int value;
+	const bool ok = std::fscanf(file, "%d", &value) == 1;
+	std::fclose(file);
+	return ok ? value : -1;
+}
+
 int DisplayPanelControl::getBrightness()
 {
-	if (mExistBrightnessctl)
-		return std::atoi( getShOutput(std::string(BRIGHTNESSCTL_PATH).append(" g")).c_str() );
-	else if (Utils::FileSystem::exists(ACTUAL_BRIGHTNESS_MAX_NAME))
-		return std::atoi( getShOutput("cat " + *ACTUAL_BRIGHTNESS_MAX_NAME).c_str() );
-
-	return 0;
+	int value = readBacklightValue(BACKLIGHT_BRIGHTNESS_NAME);
+	if (value < 0)
+		value = readBacklightValue(ACTUAL_BRIGHTNESS_MAX_NAME);
+	if (value >= 0)
+		return value;
+	return mExistBrightnessctl ? std::atoi(getShOutput(std::string(BRIGHTNESSCTL_PATH) + " g").c_str()) : 0;
 }
 
 int DisplayPanelControl::getMaxBrightness() const
 {
-	if (mExistBrightnessctl)
-		return std::atoi( getShOutput(std::string(BRIGHTNESSCTL_PATH).append(" m")).c_str() );
-	else if (Utils::FileSystem::exists(BACKLIGHT_BRIGHTNESS_MAX_NAME))
-		return std::atoi( getShOutput("cat " + *BACKLIGHT_BRIGHTNESS_MAX_NAME).c_str() );
-
-	return 0;
+	int maximum = readBacklightValue(BACKLIGHT_BRIGHTNESS_MAX_NAME);
+	if (maximum > 0)
+		return maximum;
+	return mExistBrightnessctl ? std::atoi(getShOutput(std::string(BRIGHTNESSCTL_PATH) + " m").c_str()) : 0;
 }
 
 int DisplayPanelControl::getBrightnessLevel()
 {
-	// Fast sysfs path (polled by BrightnessInfoComponent every 40 ms)
-	{
-		auto maxText = Utils::FileSystem::readAllText(BACKLIGHT_BRIGHTNESS_MAX_NAME);
-		auto valText = Utils::FileSystem::readAllText(BACKLIGHT_BRIGHTNESS_NAME);
-		int max = std::atoi(maxText.c_str());
-		int value = std::atoi(valText.c_str());
-		if (max > 0)
-			return (int)((value / (float)max * 100.0f) + 0.5f);
-	}
-
-	if (mExistBrightnessctl)
-		return std::atoi( getShOutput(std::string(BRIGHTNESSCTL_PATH).append(" -m | awk -F',|%' '{print $4}'")).c_str() );
-
-
-	int value,
-			fd,
-			max = 255;
-	char buffer[BACKLIGHT_BUFFER_SIZE + 1];
-	ssize_t count;
-
-	fd = open(BACKLIGHT_BRIGHTNESS_MAX_NAME, O_RDONLY);
-	if (fd < 0)
-		return false;
-
-	memset(buffer, 0, BACKLIGHT_BUFFER_SIZE + 1);
-
-	count = read(fd, buffer, BACKLIGHT_BUFFER_SIZE);
-	if (count > 0)
-		max = atoi(buffer);
-
-	close(fd);
-
-	if (max == 0)
+	const int maximum = getMaxBrightness();
+	if (maximum <= 0)
 		return 0;
-
-	fd = open(BACKLIGHT_BRIGHTNESS_NAME, O_RDONLY);
-	if (fd < 0)
-		return false;
-
-	memset(buffer, 0, BACKLIGHT_BUFFER_SIZE + 1);
-
-	count = read(fd, buffer, BACKLIGHT_BUFFER_SIZE);
-	if (count > 0)
-		value = atoi(buffer);
-
-	close(fd);
-
-	return (uint32_t) ((value / (float)max * 100.0f) + 0.5f);
+	const int value = getBrightness();
+	if (value <= 0)
+		return 0;
+	if (value >= maximum)
+		return 100;
+	return (int)((100LL * value + maximum / 2) / maximum);
 }
 
 void DisplayPanelControl::setBrightnessLevel(int brightness_level)

@@ -1,4 +1,5 @@
 #include "Settings.h"
+#include <cstdlib>
 #include "PanelSettings.h"
 
 #include "utils/FileSystemUtil.h"
@@ -249,9 +250,10 @@ void Settings::setDefaults()
 	mBoolMap["BrightnessPopup"] = true;
 	for (const auto& control : PanelSettings::controls)
 		mIntMap[control.key] = control.standard;
-	mIntMap["BacklightDimSeconds"] = 30;
-	mIntMap["BacklightOffSeconds"] = 60;
-	mIntMap["AutoSuspendMinutes"] = 5;
+	const bool keepAwake = std::getenv("DARSOS_KEEP_AWAKE_DEFAULT") != nullptr;
+	mIntMap["BacklightDimSeconds"] = keepAwake ? 0 : 30;
+	mIntMap["BacklightOffSeconds"] = keepAwake ? 0 : 60;
+	mIntMap["AutoSuspendMinutes"] = keepAwake ? 0 : 5;
 	mBoolMap["EnableKodi"] = true;
 	mStringMap["ScreenSaverBehavior"] = "dim";
 	mStringMap["GamelistViewStyle"] = "automatic";

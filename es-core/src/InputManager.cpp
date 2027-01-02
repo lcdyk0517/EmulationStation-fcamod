@@ -648,7 +648,7 @@ typedef struct SDL_JoyBatteryEventX
 
 bool InputManager::supportsTouchControls()
 {
-#ifdef DARSOS_A133_KMS
+#ifdef DARSOS_A33_KMS
 	// The A133 binary is shared by all boards. Match a complete DT string.
 	static const bool b7 = [] {
 		std::ifstream compatible("/proc/device-tree/compatible", std::ios::binary);

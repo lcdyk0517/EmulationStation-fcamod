@@ -19,7 +19,7 @@
 #include <mutex>
 static std::mutex mMutex;
 
-#ifdef DARSOS_A133_KMS
+#ifdef DARSOS_A33_KMS
 // The system curl brings in the networking stack even for an offline menu.
 // Resolve all entry points together before exposing the shared multi handle.
 namespace {
@@ -194,7 +194,7 @@ void HttpReq::performRequest(const std::string& url, HttpReqOptions* options)
 	mFilePath = outputFilename;
 	mPosition = -1;
 	mPercent = -1;	
-#ifdef DARSOS_A133_KMS
+#ifdef DARSOS_A33_KMS
 	static std::once_flag init;
 	std::call_once(init, [] {
 		if (curlApi().ready())

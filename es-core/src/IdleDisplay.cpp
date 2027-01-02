@@ -57,7 +57,9 @@ namespace
 
 bool available()
 {
-	static const bool enabled = maximum > 0 && std::ifstream("/sys/class/power_supply/axp2202-battery/status").good();
+	static const bool enabled = maximum > 0 &&
+		(std::ifstream("/sys/class/power_supply/axp2202-battery/status").good() ||
+		 std::ifstream("/sys/class/power_supply/axp20x-battery/status").good());
 	return enabled;
 }
 
@@ -151,8 +153,10 @@ void update(Window& window, bool canSuspend)
 	}
 
 	const int minutes = settings->getInt("AutoSuspendMinutes");
+	static const char* const usbOnline = std::ifstream("/sys/class/power_supply/axp2202-usb/online").good()
+		? "/sys/class/power_supply/axp2202-usb/online" : "/sys/class/power_supply/axp20x-usb/online";
 	if (canSuspend && !suspendAttempted && minutes > 0 && seconds / 60 >= static_cast<Uint32>(minutes) &&
-		readNumber("/sys/class/power_supply/axp2202-usb/online") == 0)
+		readNumber(usbOnline) == 0)
 	{
 		suspendAttempted = true;
 		if (std::system("sudo -n /usr/bin/systemctl suspend") != 0)

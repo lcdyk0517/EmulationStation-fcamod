@@ -742,6 +742,7 @@ void ApiSystem::setBrighness(int value)
 	fd = open(DBACKLIGHT_BRIGHTNESS_NAME, O_WRONLY);
 	if (fd < 0) return;
 	float percent = (value / 100.0f * (float)max) + 0.5f;
+	if (percent < 1.0f) percent = 1.0f; // Reserve zero for explicit blanking.
 	sprintf(buffer, "%d\n", (uint32_t)percent);
 	count = write(fd, buffer, strlen(buffer));
 	if (count < 0) LOG(LogError) << "ApiSystem::setBrighness failed";

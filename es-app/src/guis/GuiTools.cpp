@@ -42,6 +42,13 @@ private:
     MenuComponent* mMenu;
 };
 
+static void centerToolsMenu(MenuComponent& menu)
+{
+    const auto size = menu.getSize();
+    menu.setPosition(std::max(0.f, (Renderer::getScreenWidth() - size.x()) * 0.5f),
+                     std::max(0.f, (Renderer::getScreenHeight() - size.y()) * 0.5f), 0.f);
+}
+
 // ------------------- GuiTools -------------------
 GuiTools::GuiTools(Window* window)
     : GuiTools(window, "/opt/system", _("OPTIONS"))
@@ -60,17 +67,7 @@ GuiTools::GuiTools(Window* window, const std::string& rootPath, const std::strin
 
     mMenu.addButton(_("BACK"), "back", [this] { delete this; });
 
-    Vector2f screenSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-    Vector2f menuSize = mMenu.getSize();
-
-    if (screenSize.x() >= 1024 && screenSize.y() >= 600)
-    {
-        Vector3f pos;
-        pos[0] = (screenSize.x() - menuSize.x()) / 2.0f;
-        pos[1] = (screenSize.y() - menuSize.y()) / 2.0f;
-        pos[2] = 0;
-        mMenu.setPosition(pos);
-    }
+    centerToolsMenu(mMenu);
 }
 
 GuiTools::~GuiTools()
@@ -95,20 +92,11 @@ bool GuiTools::addScriptsToMenu(MenuComponent& menu, const std::string& folderPa
             {
                 SubMenuWrapper* wrapper = new SubMenuWrapper(mWindow, subMenu);
 
-                Vector2f screenSize((float)Renderer::getScreenWidth(), (float)Renderer::getScreenHeight());
-                Vector2f menuSize = subMenu->getSize();
-                if (screenSize.x() >= 1024 && screenSize.y() >= 600)
-                {
-                    Vector3f pos;
-                    pos[0] = (screenSize.x() - menuSize.x()) / 2.0f;
-                    pos[1] = (screenSize.y() - menuSize.y()) / 2.0f;
-                    pos[2] = 0;
-                    subMenu->setPosition(pos);
-                }
                 subMenu->addButton(_("BACK"), "back", [wrapper] {
                     wrapper->close();
                 });
 
+                centerToolsMenu(*subMenu);
                 std::string resolved = mResolver->resolve(item);
                 std::string displayName = _U("\uF07B ");
                 displayName += _(resolved.c_str());

@@ -1420,7 +1420,7 @@ void GuiMenu::openSystemSettings()
 		}
 	});
 
-#if defined(DARSOS_A133_KMS) || defined(DARSOS_KMS_HANDOFF)
+#if defined(DARSOS_A33_KMS) || defined(DARSOS_KMS_HANDOFF)
 	// Debian's system timezone is authoritative, including external changes.
 	const auto currentZone = getShOutput("/usr/bin/timedatectl show -p Timezone --value");
 	if (!currentZone.empty())
@@ -5507,7 +5507,7 @@ void GuiMenu::openPerformanceSettingsGlobal()
 			bool found = false;
 			for (const auto& freq : dmcFreqs)
 			{
-				const std::string label = std::to_string(atoi(freq.c_str()) / 1000000) + " MHz";
+				const std::string label = HardwareInfo::dmcFrequencyLabel(freq);
 				list->add(label, freq, freq == current);
 				if (freq == current)
 					found = true;

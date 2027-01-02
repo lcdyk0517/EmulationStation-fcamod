@@ -378,12 +378,14 @@ static std::string devfreqPath(const char* pattern)
 
 std::string getGpuDevPath()
 {
-    return devfreqPath("/sys/class/devfreq/*gpu*");
+    auto path = devfreqPath("/sys/class/devfreq/*gpu*");
+    return path.empty() ? devfreqPath("/sys/class/devfreq/mali-utgard*") : path;
 }
 
 static std::string dmcDevPath()
 {
-    return devfreqPath("/sys/class/devfreq/*dmc*");
+    auto path = devfreqPath("/sys/class/devfreq/*dmc*");
+    return path.empty() ? devfreqPath("/sys/class/devfreq/*.memory-controller") : path;
 }
 
 GovernorControl getGovernorControl(const std::string& device)
@@ -453,6 +455,21 @@ std::vector<std::string> getGpuAvailableFreqs()
 bool hasDmcFreqControl()
 {
     return !dmcDevPath().empty();
+}
+
+std::string dmcFrequencyLabel(const std::string& freq)
+{
+    // The A33 MBUS devfreq node reports the half-rate controller clock.
+    // Keep the untouched sysfs value as the option ID for all writes.
+    auto path = dmcDevPath();
+    auto hz = std::strtoull(freq.c_str(), nullptr, 10);
+    if (!path.empty() && readSysfs(path + "device/of_node/compatible").find("allwinner,sun8i-a33-mbus") != std::string::npos)
+        hz *= 2;
+    const auto tenths = (hz + 50000) / 100000;
+    std::string label = std::to_string(tenths / 10);
+    if (tenths % 10)
+        label += "." + std::to_string(tenths % 10);
+    return label + " MHz";
 }
 
 std::string getDmcMaxFreq()

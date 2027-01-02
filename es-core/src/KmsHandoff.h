@@ -1,6 +1,6 @@
 #pragma once
 
-// A133 has no fbdev to restore. Keep the KMS file alive, without
+// A33 has no fbdev to restore. Keep the KMS file alive, without
 // retaining DRM master, until the launcher returns or ES shuts down.
 class KmsHandoff
 {
@@ -11,7 +11,7 @@ public:
 	KmsHandoff& operator=(const KmsHandoff&) = delete;
 	~KmsHandoff() { release(); }
 
-#ifdef DARSOS_A133_KMS
+#ifdef DARSOS_A33_KMS
 	void show(Screen screen);
 	void release();
 private:

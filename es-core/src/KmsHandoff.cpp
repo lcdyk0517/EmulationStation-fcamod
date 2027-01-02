@@ -1,6 +1,6 @@
 #include "KmsHandoff.h"
 
-#ifdef DARSOS_A133_KMS
+#ifdef DARSOS_A33_KMS
 #include <drm_fourcc.h>
 #include <xf86drm.h>
 #include <xf86drmMode.h>
@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdlib>
 #include <memory>
 #include <vector>
 
@@ -54,7 +55,10 @@ namespace
 	bool present(int fd, const char* image)
 	{
 		std::unique_ptr<drmVersion, decltype(&drmFreeVersion)> version(drmGetVersion(fd), drmFreeVersion);
-		if (!version || !version->name || std::strcmp(version->name, "a133-kms") != 0)
+		if (!version || !version->name)
+			return false;
+		const bool sun4i = std::strcmp(version->name, "sun4i-drm") == 0;
+		if (!sun4i && std::strcmp(version->name, "a133-kms") != 0)
 			return false;
 		std::unique_ptr<drmModeRes, decltype(&drmModeFreeResources)> res(drmModeGetResources(fd), drmModeFreeResources);
 		if (!res || res->count_connectors != 1 || res->count_crtcs != 1)
@@ -64,6 +68,8 @@ namespace
 		if (!panel || panel->connection != DRM_MODE_CONNECTED || panel->count_modes != 1)
 			return false;
 
+		if (sun4i && panel->connector_type != DRM_MODE_CONNECTOR_DSI)
+			return false;
 		auto& mode = panel->modes[0];
 		const unsigned w = mode.hdisplay, h = mode.vdisplay;
 		if (!((w == 640 && h == 480) || (w == 720 && h == 720) ||
@@ -91,7 +97,14 @@ void KmsHandoff::show(Screen screen)
 {
 	release();
 	const char* path = screen == Launch ? "/roms/launchimages/launch.png" : "/roms/launchimages/shutdown.png";
-	fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
+	const char* card = std::getenv("DARSOS_ES_DRM_CARD");
+	if (!card || !*card)
+		card = "/dev/dri/card0";
+	constexpr size_t prefix = sizeof("/dev/dri/card") - 1;
+	if (std::strncmp(card, "/dev/dri/card", prefix) || !card[prefix] ||
+	    std::strspn(card + prefix, "0123456789") != std::strlen(card + prefix))
+		return;
+	fd = open(card, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
 	if (fd < 0)
 		return;
 	if (drmIsMaster(fd) != 1 || !present(fd, path) || drmDropMaster(fd)) {

@@ -50,6 +50,7 @@ namespace HardwareInfo
     // DMC
     bool hasDmcFreqControl();
     std::string getDmcMaxFreq();
+    std::string dmcFrequencyLabel(const std::string& freq);
     void setDmcMaxFreq(const std::string& freq);
     std::vector<std::string> getDmcAvailableFreqs();
 
