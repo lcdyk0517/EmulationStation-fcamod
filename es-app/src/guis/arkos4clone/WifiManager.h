@@ -8,7 +8,6 @@ namespace WifiManager
 {
     std::string getActiveWifiInterface();
     std::string getCurrentWifiSSID();
-    bool isWifiRfkillBlocked();
     bool isWifiEnabled();
     void toggleWifi(bool enable);
 

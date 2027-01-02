@@ -227,7 +227,7 @@ void GuiArkOS4CloneSettings::createWifiSettingsMenu()
     auto s = new GuiSettings(mWindow, _("WIFI SETTINGS"));
 
     // WiFi enable/disable toggle
-    bool wifiEnabled = !isWifiRfkillBlocked();
+    bool wifiEnabled = isWifiEnabled();
     auto wifiSwitch = std::make_shared<SwitchComponent>(mWindow);
     wifiSwitch->setState(wifiEnabled);
     wifiSwitch->setOnChangedCallback([this, wifiSwitch] {
