@@ -227,7 +227,7 @@ void GuiArkOS4CloneSettings::createWifiSettingsMenu()
     auto s = new GuiSettings(mWindow, _("WIFI SETTINGS"));
 
     // WiFi enable/disable toggle
-    bool wifiEnabled = !isWifiRfkillBlocked();
+    bool wifiEnabled = isWifiEnabled();
     auto wifiSwitch = std::make_shared<SwitchComponent>(mWindow);
     wifiSwitch->setState(wifiEnabled);
     wifiSwitch->setOnChangedCallback([this, wifiSwitch] {
@@ -242,8 +242,12 @@ void GuiArkOS4CloneSettings::createWifiSettingsMenu()
     auto statusIconsSwitch = std::make_shared<SwitchComponent>(mWindow);
     statusIconsSwitch->setState(statusIconsEnabled);
     s->addWithLabel(_("SHOW STATUS ICONS"), statusIconsSwitch);
-    s->addSaveFunc([this, s, statusIconsSwitch] {
+    s->addSaveFunc([this, s, statusIconsSwitch, statusIconsEnabled] {
         bool enable = statusIconsSwitch->getState();
+        // Runs each time the page closes: without a change, don't wait for systemctl
+        if (enable == statusIconsEnabled)
+            return;
+
         bool changed = false;
         changed |= Settings::getInstance()->setBool("networkIcon", enable);
         changed |= Settings::getInstance()->setBool("bluetoothIcon", enable);

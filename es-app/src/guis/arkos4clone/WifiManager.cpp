@@ -11,13 +11,6 @@
 namespace WifiManager
 {
 
-// Check if WiFi is enabled (not blocked by rfkill)
-bool isWifiRfkillBlocked()
-{
-    std::string result = ArkOSUtil::executeCommand("rfkill list wifi 2>/dev/null | grep -i 'Soft blocked' | head -1");
-    return result.find("yes") != std::string::npos;
-}
-
 // Get active WiFi interface (wlan0, p2p0, etc.)
 std::string getActiveWifiInterface()
 {
@@ -89,17 +82,22 @@ std::string getCurrentWifiSSID()
     return "";
 }
 
+// Ask NetworkManager, not rfkill: some drivers (r8188eu on kernel 5.10) register no rfkill switch,
+// so "rfkill block wifi" does nothing there and "rfkill list wifi" is empty.
 bool isWifiEnabled()
 {
-    return !isWifiRfkillBlocked();
+    std::string result = ArkOSUtil::executeCommand("nmcli -t -f WIFI radio 2>/dev/null");
+    return result.find("disabled") == std::string::npos;
 }
 
 void toggleWifi(bool enable)
 {
     if (enable) {
+        // Lift a block left by an earlier version, which used rfkill
         ArkOSUtil::executeCommand("sudo rfkill unblock wifi 2>/dev/null");
+        ArkOSUtil::executeCommand("sudo nmcli radio wifi on 2>/dev/null");
     } else {
-        ArkOSUtil::executeCommand("sudo rfkill block wifi 2>/dev/null");
+        ArkOSUtil::executeCommand("sudo nmcli radio wifi off 2>/dev/null");
     }
 }
 

@@ -59,6 +59,7 @@
 #include "guis/arkos4clone/SdCardControl.h"
 #include "guis/arkos4clone/HotkeyConfig.h"
 #include "guis/arkos4clone/HardwareInfo.h"
+#include "guis/arkos4clone/WifiManager.h"
 #include "guis/GuiArkOS4CloneSettings.h"
 #include "guis/GuiTools.h"
 #include "guis/GuiJoystickCalibration.h"
@@ -167,20 +168,10 @@ int runSystemCommand(const std::string& cmd, const std::string&, Window*)
 
 static std::string getWifiStatusText()
 {
-	FILE* pipe = popen("rfkill list wifi 2>/dev/null | grep -i 'Soft blocked' | head -1", "r");
-	if (pipe) {
-		char buffer[256];
-		if (fgets(buffer, sizeof(buffer), pipe)) {
-			std::string result = Utils::String::trim(buffer);
-			pclose(pipe);
-			if (result.find("yes") != std::string::npos)
-				return "OFF";
-		} else {
-			pclose(pipe);
-		}
-	}
+	if (!WifiManager::isWifiEnabled())
+		return "OFF";
 
-	pipe = popen("nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null", "r");
+	FILE* pipe = popen("nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null", "r");
 	if (pipe) {
 		char buffer[256];
 		std::string result;
